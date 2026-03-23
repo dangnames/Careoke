@@ -4,6 +4,7 @@
 //
 //  Full-screen karaoke-style lyrics display for the iPhone.
 
+import Combine
 import SwiftUI
 
 struct NowPlayingView: View {
