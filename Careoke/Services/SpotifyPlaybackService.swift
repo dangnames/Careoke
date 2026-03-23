@@ -7,6 +7,7 @@
 //  Fetches synced lyrics from LRCLIB (free, open-source).
 
 import Foundation
+import UIKit
 import WidgetKit
 
 @Observable
@@ -24,6 +25,8 @@ final class SpotifyPlaybackService {
 
     /// Cache lyrics per Spotify track ID to avoid re-fetching every poll
     private var lyricsCache: [String: [LyricLine]] = [:]
+    /// Cache dominant color per album art URL
+    private var colorCache: [String: AlbumColor] = [:]
 
     init(authService: SpotifyAuthService, dataStore: PlaybackDataStore) {
         self.authService = authService
@@ -139,12 +142,16 @@ final class SpotifyPlaybackService {
             trackID: trackID
         )
 
+        // Extract dominant color from album art (cached per URL)
+        let albumColor = await extractAlbumColor(from: artURL)
+
         return PlaybackState(
             track: track,
             lyrics: lyrics,
             progressMs: progressMs,
             isPlaying: isPlaying,
-            updatedAt: .now
+            updatedAt: .now,
+            albumColor: albumColor
         )
     }
 
@@ -243,6 +250,83 @@ final class SpotifyPlaybackService {
             let endMs = index < lines.count - 1 ? lines[index + 1].startMs : item.startMs + 5000
             return LyricLine(text: item.text, startMs: item.startMs, endMs: endMs)
         }
+    }
+
+    // MARK: - Album Art Color Extraction
+
+    /// Downloads album art and extracts the dominant color, with caching.
+    private func extractAlbumColor(from urlString: String?) async -> AlbumColor {
+        guard let urlString, let url = URL(string: urlString) else {
+            return .defaultColor
+        }
+
+        // Return cached color
+        if let cached = colorCache[urlString] {
+            return cached
+        }
+
+        do {
+            let (data, _) = try await URLSession.shared.data(from: url)
+            guard let image = UIImage(data: data) else { return .defaultColor }
+            let color = dominantColor(from: image)
+            colorCache[urlString] = color
+            return color
+        } catch {
+            return .defaultColor
+        }
+    }
+
+    /// Samples pixels from the image to find the dominant vibrant color.
+    /// Uses center-weighted sampling and filters out near-gray/near-black/near-white pixels.
+    private func dominantColor(from image: UIImage) -> AlbumColor {
+        guard let cgImage = image.cgImage else { return .defaultColor }
+
+        // Scale down to 40x40 for fast sampling
+        let size = 40
+        let colorSpace = CGColorSpaceCreateDeviceRGB()
+        var pixelData = [UInt8](repeating: 0, count: size * size * 4)
+        let context = CGContext(
+            data: &pixelData,
+            width: size,
+            height: size,
+            bitsPerComponent: 8,
+            bytesPerRow: size * 4,
+            space: colorSpace,
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        )
+        context?.draw(cgImage, in: CGRect(x: 0, y: 0, width: size, height: size))
+
+        // Accumulate color buckets, preferring saturated colors
+        var bestR: Double = 0.15, bestG: Double = 0.15, bestB: Double = 0.15
+        var bestSaturation: Double = 0
+
+        for y in stride(from: 4, to: size - 4, by: 2) {
+            for x in stride(from: 4, to: size - 4, by: 2) {
+                let offset = (y * size + x) * 4
+                let r = Double(pixelData[offset]) / 255.0
+                let g = Double(pixelData[offset + 1]) / 255.0
+                let b = Double(pixelData[offset + 2]) / 255.0
+
+                let maxC = max(r, g, b)
+                let minC = min(r, g, b)
+                let saturation = maxC > 0 ? (maxC - minC) / maxC : 0
+                let brightness = maxC
+
+                // Skip near-black, near-white, and desaturated pixels
+                guard brightness > 0.15, brightness < 0.9, saturation > 0.2 else { continue }
+
+                // Weight by saturation — prefer vivid colors
+                let weight = saturation * (0.5 + brightness * 0.5)
+                if weight > bestSaturation {
+                    bestSaturation = weight
+                    bestR = r
+                    bestG = g
+                    bestB = b
+                }
+            }
+        }
+
+        return AlbumColor(red: bestR, green: bestG, blue: bestB)
     }
 
     /// For plain (unsynced) lyrics: distribute lines evenly across the track duration

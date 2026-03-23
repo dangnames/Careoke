@@ -63,7 +63,8 @@ struct LyricsTimelineProvider: TimelineProvider {
                 previousLine: previous,
                 currentLine: line.text,
                 nextLine: next,
-                isPlaying: true
+                isPlaying: true,
+                albumColor: state.albumColor
             ))
         }
 
@@ -96,7 +97,8 @@ struct LyricsTimelineProvider: TimelineProvider {
             previousLine: window.previous,
             currentLine: window.current,
             nextLine: window.next,
-            isPlaying: state.isPlaying
+            isPlaying: state.isPlaying,
+            albumColor: state.albumColor
         )
     }
 }

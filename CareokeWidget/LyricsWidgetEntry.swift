@@ -13,6 +13,7 @@ struct LyricsWidgetEntry: TimelineEntry {
     let currentLine: String
     let nextLine: String?
     let isPlaying: Bool
+    let albumColor: AlbumColor
 
     static let placeholder = LyricsWidgetEntry(
         date: .now,
@@ -21,7 +22,8 @@ struct LyricsWidgetEntry: TimelineEntry {
         previousLine: "Previous lyric line...",
         currentLine: "Current lyric line",
         nextLine: "Next lyric line...",
-        isPlaying: true
+        isPlaying: true,
+        albumColor: .defaultColor
     )
 
     static let noTrack = LyricsWidgetEntry(
@@ -31,6 +33,7 @@ struct LyricsWidgetEntry: TimelineEntry {
         previousLine: nil,
         currentLine: "No lyrics yet",
         nextLine: nil,
-        isPlaying: false
+        isPlaying: false,
+        albumColor: .defaultColor
     )
 }

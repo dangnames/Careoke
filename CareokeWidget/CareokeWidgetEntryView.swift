@@ -4,6 +4,7 @@
 //
 //  CarPlay-safe lyrics display: large text, high contrast, minimal info.
 //  Designed for glanceability while driving.
+//  Background tinted with album art's dominant color.
 
 import SwiftUI
 import WidgetKit
@@ -11,28 +12,46 @@ import WidgetKit
 struct CareokeWidgetEntryView: View {
     let entry: LyricsWidgetEntry
 
+    /// Album dominant color as a SwiftUI Color
+    private var tintColor: Color {
+        Color(
+            red: entry.albumColor.red,
+            green: entry.albumColor.green,
+            blue: entry.albumColor.blue
+        )
+    }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            // Song title + artist (compact header)
-            Text(entry.trackName)
-                .font(.caption2)
-                .fontWeight(.medium)
-                .foregroundStyle(.white.opacity(0.6))
-                .lineLimit(1)
+        VStack(spacing: 0) {
+            // ── Header: song + artist ──
+            HStack(spacing: 6) {
+                // Colored accent bar
+                RoundedRectangle(cornerRadius: 1.5)
+                    .fill(tintColor.opacity(0.9))
+                    .frame(width: 3, height: 24)
 
-            Text(entry.artistName)
-                .font(.caption2)
-                .foregroundStyle(.white.opacity(0.4))
-                .lineLimit(1)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(entry.trackName)
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(.white.opacity(0.85))
+                        .lineLimit(1)
 
-            Spacer(minLength: 4)
+                    Text(entry.artistName)
+                        .font(.system(size: 10, weight: .medium))
+                        .foregroundStyle(.white.opacity(0.5))
+                        .lineLimit(1)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
 
-            // Lyric window: previous / CURRENT / next
-            VStack(alignment: .leading, spacing: 4) {
+            Spacer(minLength: 6)
+
+            // ── Lyrics: previous / CURRENT / next ──
+            VStack(alignment: .leading, spacing: 5) {
                 if let previous = entry.previousLine {
                     Text(previous)
                         .font(.system(size: 13, weight: .regular))
-                        .foregroundStyle(.white.opacity(0.35))
+                        .foregroundStyle(.white.opacity(0.3))
                         .lineLimit(1)
                 }
 
@@ -41,33 +60,71 @@ struct CareokeWidgetEntryView: View {
                     .font(.system(size: 18, weight: .bold))
                     .foregroundStyle(.white)
                     .lineLimit(2)
-                    .minimumScaleFactor(0.7)
+                    .minimumScaleFactor(0.65)
 
                 if let next = entry.nextLine {
                     Text(next)
                         .font(.system(size: 13, weight: .regular))
-                        .foregroundStyle(.white.opacity(0.35))
+                        .foregroundStyle(.white.opacity(0.3))
                         .lineLimit(1)
                 }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
 
             Spacer(minLength: 0)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(14)
         .containerBackground(for: .widget) {
-            // Dark gradient — works with CarPlay's removable background
-            LinearGradient(
-                colors: [Color.black, Color(white: 0.1)],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            )
+            // Album-art-tinted gradient background
+            ZStack {
+                // Base: very dark version of the album color
+                Color.black
+
+                // Radial glow from top-leading corner using album color
+                RadialGradient(
+                    colors: [
+                        tintColor.opacity(0.45),
+                        tintColor.opacity(0.15),
+                        Color.clear
+                    ],
+                    center: .topLeading,
+                    startRadius: 0,
+                    endRadius: 250
+                )
+
+                // Subtle secondary glow from bottom-trailing
+                RadialGradient(
+                    colors: [
+                        tintColor.opacity(0.2),
+                        Color.clear
+                    ],
+                    center: .bottomTrailing,
+                    startRadius: 0,
+                    endRadius: 180
+                )
+            }
         }
     }
 }
 
 // MARK: - Previews
 
-#Preview("Playing", as: .systemSmall) {
+#Preview("Playing — Country", as: .systemSmall) {
+    CareokeWidget()
+} timeline: {
+    LyricsWidgetEntry(
+        date: .now,
+        trackName: "Choosin' Texas",
+        artistName: "Ella Langley",
+        previousLine: "She's from Texas I can tell by the way",
+        currentLine: "He's two steppin' round the room",
+        nextLine: "And judgin' by the smile that's written on his face",
+        isPlaying: true,
+        albumColor: AlbumColor(red: 0.85, green: 0.45, blue: 0.2) // Warm sunset orange
+    )
+}
+
+#Preview("Playing — Rock", as: .systemSmall) {
     CareokeWidget()
 } timeline: {
     LyricsWidgetEntry(
@@ -77,7 +134,8 @@ struct CareokeWidgetEntryView: View {
         previousLine: "Is this just fantasy?",
         currentLine: "Caught in a landslide",
         nextLine: "No escape from reality",
-        isPlaying: true
+        isPlaying: true,
+        albumColor: AlbumColor(red: 0.2, green: 0.4, blue: 0.9) // Cool blue
     )
 }
 

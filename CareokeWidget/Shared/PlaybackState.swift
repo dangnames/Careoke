@@ -6,12 +6,22 @@
 
 import Foundation
 
+/// RGB color components (0–1) extracted from album art, used to tint the widget.
+struct AlbumColor: Codable, Hashable {
+    let red: Double
+    let green: Double
+    let blue: Double
+
+    static let defaultColor = AlbumColor(red: 0.15, green: 0.15, blue: 0.15)
+}
+
 struct PlaybackState: Codable {
     let track: SpotifyTrack
     let lyrics: [LyricLine]
     let progressMs: Int
     let isPlaying: Bool
     let updatedAt: Date
+    let albumColor: AlbumColor
 
     func estimatedProgressMs(at now: Date = .now) -> Int {
         guard isPlaying else { return progressMs }
@@ -37,11 +47,21 @@ struct PlaybackState: Codable {
         return (previous, current, next)
     }
 
+    init(track: SpotifyTrack, lyrics: [LyricLine], progressMs: Int, isPlaying: Bool, updatedAt: Date, albumColor: AlbumColor = .defaultColor) {
+        self.track = track
+        self.lyrics = lyrics
+        self.progressMs = progressMs
+        self.isPlaying = isPlaying
+        self.updatedAt = updatedAt
+        self.albumColor = albumColor
+    }
+
     static let empty = PlaybackState(
         track: SpotifyTrack(name: "No Track Playing", artist: "—", durationMs: 0),
         lyrics: [],
         progressMs: 0,
         isPlaying: false,
-        updatedAt: .now
+        updatedAt: .now,
+        albumColor: .defaultColor
     )
 }
