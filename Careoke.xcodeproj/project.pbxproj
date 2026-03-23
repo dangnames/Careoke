@@ -6,14 +6,76 @@
 	objectVersion = 77;
 	objects = {
 
+/* Begin PBXBuildFile section */
+		39C595D52F7089B1008691F4 /* WidgetKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 39C595D42F7089B1008691F4 /* WidgetKit.framework */; };
+		39C595D72F7089B1008691F4 /* SwiftUI.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 39C595D62F7089B1008691F4 /* SwiftUI.framework */; };
+		39C595E82F7089B3008691F4 /* CareokeWidgetExtension.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 39C595D22F7089B1008691F4 /* CareokeWidgetExtension.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		39C595E62F7089B3008691F4 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 39C595B22F70873B008691F4 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 39C595D12F7089B1008691F4;
+			remoteInfo = CareokeWidgetExtension;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		39C595E92F7089B3008691F4 /* Embed Foundation Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				39C595E82F7089B3008691F4 /* CareokeWidgetExtension.appex in Embed Foundation Extensions */,
+			);
+			name = "Embed Foundation Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
+
 /* Begin PBXFileReference section */
 		39C595BA2F70873B008691F4 /* Careoke.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Careoke.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		39C595D22F7089B1008691F4 /* CareokeWidgetExtension.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = CareokeWidgetExtension.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		39C595D42F7089B1008691F4 /* WidgetKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = WidgetKit.framework; path = System/Library/Frameworks/WidgetKit.framework; sourceTree = SDKROOT; };
+		39C595D62F7089B1008691F4 /* SwiftUI.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = SwiftUI.framework; path = System/Library/Frameworks/SwiftUI.framework; sourceTree = SDKROOT; };
+		39C595EF2F708BB9008691F4 /* CareokeWidgetExtension.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = CareokeWidgetExtension.entitlements; sourceTree = "<group>"; };
 /* End PBXFileReference section */
+
+/* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
+		39C595EC2F7089B3008691F4 /* Exceptions for "CareokeWidget" folder in "CareokeWidgetExtension" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Info.plist,
+			);
+			target = 39C595D12F7089B1008691F4 /* CareokeWidgetExtension */;
+		};
+		39C595F12F708BEA008691F4 /* Exceptions for "Careoke" folder in "Careoke" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Info.plist,
+			);
+			target = 39C595B92F70873B008691F4 /* Careoke */;
+		};
+/* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
 		39C595BC2F70873B008691F4 /* Careoke */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				39C595F12F708BEA008691F4 /* Exceptions for "Careoke" folder in "Careoke" target */,
+			);
 			path = Careoke;
+			sourceTree = "<group>";
+		};
+		39C595D82F7089B1008691F4 /* CareokeWidget */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				39C595EC2F7089B3008691F4 /* Exceptions for "CareokeWidget" folder in "CareokeWidgetExtension" target */,
+			);
+			path = CareokeWidget;
 			sourceTree = "<group>";
 		};
 /* End PBXFileSystemSynchronizedRootGroup section */
@@ -26,13 +88,25 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		39C595CF2F7089B1008691F4 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				39C595D72F7089B1008691F4 /* SwiftUI.framework in Frameworks */,
+				39C595D52F7089B1008691F4 /* WidgetKit.framework in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
 		39C595B12F70873B008691F4 = {
 			isa = PBXGroup;
 			children = (
+				39C595EF2F708BB9008691F4 /* CareokeWidgetExtension.entitlements */,
 				39C595BC2F70873B008691F4 /* Careoke */,
+				39C595D82F7089B1008691F4 /* CareokeWidget */,
+				39C595D32F7089B1008691F4 /* Frameworks */,
 				39C595BB2F70873B008691F4 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -41,8 +115,18 @@
 			isa = PBXGroup;
 			children = (
 				39C595BA2F70873B008691F4 /* Careoke.app */,
+				39C595D22F7089B1008691F4 /* CareokeWidgetExtension.appex */,
 			);
 			name = Products;
+			sourceTree = "<group>";
+		};
+		39C595D32F7089B1008691F4 /* Frameworks */ = {
+			isa = PBXGroup;
+			children = (
+				39C595D42F7089B1008691F4 /* WidgetKit.framework */,
+				39C595D62F7089B1008691F4 /* SwiftUI.framework */,
+			);
+			name = Frameworks;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -55,10 +139,12 @@
 				39C595B62F70873B008691F4 /* Sources */,
 				39C595B72F70873B008691F4 /* Frameworks */,
 				39C595B82F70873B008691F4 /* Resources */,
+				39C595E92F7089B3008691F4 /* Embed Foundation Extensions */,
 			);
 			buildRules = (
 			);
 			dependencies = (
+				39C595E72F7089B3008691F4 /* PBXTargetDependency */,
 			);
 			fileSystemSynchronizedGroups = (
 				39C595BC2F70873B008691F4 /* Careoke */,
@@ -69,6 +155,28 @@
 			productName = Careoke;
 			productReference = 39C595BA2F70873B008691F4 /* Careoke.app */;
 			productType = "com.apple.product-type.application";
+		};
+		39C595D12F7089B1008691F4 /* CareokeWidgetExtension */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 39C595ED2F7089B3008691F4 /* Build configuration list for PBXNativeTarget "CareokeWidgetExtension" */;
+			buildPhases = (
+				39C595CE2F7089B1008691F4 /* Sources */,
+				39C595CF2F7089B1008691F4 /* Frameworks */,
+				39C595D02F7089B1008691F4 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				39C595D82F7089B1008691F4 /* CareokeWidget */,
+			);
+			name = CareokeWidgetExtension;
+			packageProductDependencies = (
+			);
+			productName = CareokeWidgetExtension;
+			productReference = 39C595D22F7089B1008691F4 /* CareokeWidgetExtension.appex */;
+			productType = "com.apple.product-type.app-extension";
 		};
 /* End PBXNativeTarget section */
 
@@ -81,6 +189,9 @@
 				LastUpgradeCheck = 2630;
 				TargetAttributes = {
 					39C595B92F70873B008691F4 = {
+						CreatedOnToolsVersion = 26.3;
+					};
+					39C595D12F7089B1008691F4 = {
 						CreatedOnToolsVersion = 26.3;
 					};
 				};
@@ -100,12 +211,20 @@
 			projectRoot = "";
 			targets = (
 				39C595B92F70873B008691F4 /* Careoke */,
+				39C595D12F7089B1008691F4 /* CareokeWidgetExtension */,
 			);
 		};
 /* End PBXProject section */
 
 /* Begin PBXResourcesBuildPhase section */
 		39C595B82F70873B008691F4 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		39C595D02F7089B1008691F4 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -122,7 +241,22 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		39C595CE2F7089B1008691F4 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		39C595E72F7089B3008691F4 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 39C595D12F7089B1008691F4 /* CareokeWidgetExtension */;
+			targetProxy = 39C595E62F7089B3008691F4 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
 
 /* Begin XCBuildConfiguration section */
 		39C595C32F70873D008691F4 /* Debug */ = {
@@ -249,10 +383,14 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = Careoke/Careoke.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = MXGV3T8KS8;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Careoke/Info.plist;
+				INFOPLIST_KEY_NSSupportsLiveActivities = YES;
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
@@ -280,10 +418,14 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = Careoke/Careoke.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = MXGV3T8KS8;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Careoke/Info.plist;
+				INFOPLIST_KEY_NSSupportsLiveActivities = YES;
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
@@ -299,6 +441,68 @@
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
 				SWIFT_APPROACHABLE_CONCURRENCY = YES;
 				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		39C595EA2F7089B3008691F4 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				ASSETCATALOG_COMPILER_WIDGET_BACKGROUND_COLOR_NAME = WidgetBackground;
+				CODE_SIGN_ENTITLEMENTS = CareokeWidgetExtension.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = MXGV3T8KS8;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = CareokeWidget/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = CareokeWidget;
+				INFOPLIST_KEY_NSHumanReadableCopyright = "";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = dkaylor.Careoke.CareokeWidget;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				STRING_CATALOG_GENERATE_SYMBOLS = YES;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		39C595EB2F7089B3008691F4 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				ASSETCATALOG_COMPILER_WIDGET_BACKGROUND_COLOR_NAME = WidgetBackground;
+				CODE_SIGN_ENTITLEMENTS = CareokeWidgetExtension.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = MXGV3T8KS8;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = CareokeWidget/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = CareokeWidget;
+				INFOPLIST_KEY_NSHumanReadableCopyright = "";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = dkaylor.Careoke.CareokeWidget;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				STRING_CATALOG_GENERATE_SYMBOLS = YES;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
 				SWIFT_VERSION = 5.0;
@@ -323,6 +527,15 @@
 			buildConfigurations = (
 				39C595C62F70873D008691F4 /* Debug */,
 				39C595C72F70873D008691F4 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		39C595ED2F7089B3008691F4 /* Build configuration list for PBXNativeTarget "CareokeWidgetExtension" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				39C595EA2F7089B3008691F4 /* Debug */,
+				39C595EB2F7089B3008691F4 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
