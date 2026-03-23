@@ -1,0 +1,38 @@
+//
+//  Constants.swift
+//  Careoke
+//
+
+import Foundation
+
+enum AppConstants {
+    // MARK: - App Group
+    static let appGroupID = "group.dkaylor.Careoke"
+
+    // MARK: - Spotify
+    /// Register your app at https://developer.spotify.com/dashboard
+    /// Set redirect URI to: careoke://callback
+    static let spotifyClientID = "YOUR_SPOTIFY_CLIENT_ID"
+    static let spotifyRedirectURI = "careoke://callback"
+    static let spotifyAuthURL = "https://accounts.spotify.com/authorize"
+    static let spotifyTokenURL = "https://accounts.spotify.com/api/token"
+    static let spotifyScopes = "user-read-currently-playing user-read-playback-state"
+    static let spotifyBaseURL = "https://api.spotify.com/v1"
+
+    // MARK: - Keychain Keys
+    static let keychainAccessToken = "spotify_access_token"
+    static let keychainRefreshToken = "spotify_refresh_token"
+    static let keychainTokenExpiry = "spotify_token_expiry"
+
+    // MARK: - UserDefaults Keys (App Group)
+    static let playbackStateKey = "currentPlayback"
+    static let dailyTrackCountKey = "dailyTrackCount"
+    static let dailyTrackDateKey = "dailyTrackDate"
+
+    // MARK: - Widget
+    static let widgetKind = "CareokeWidget"
+    static let widgetRefreshInterval: TimeInterval = 10
+
+    // MARK: - Free Tier Limits
+    static let freeTrackLimitPerDay = 3
+}

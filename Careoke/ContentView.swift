@@ -8,17 +8,36 @@
 import SwiftUI
 
 struct ContentView: View {
+    @Environment(SpotifyAuthService.self) private var authService
+
     var body: some View {
-        VStack {
-            Image(systemName: "globe")
-                .imageScale(.large)
-                .foregroundStyle(.tint)
-            Text("Hello, world!")
+        Group {
+            if authService.isAuthenticated {
+                TabView {
+                    Tab("Now Playing", systemImage: "music.note") {
+                        HomeView()
+                    }
+                    Tab("Settings", systemImage: "gearshape") {
+                        NavigationStack {
+                            SettingsView()
+                        }
+                    }
+                }
+                .tint(.green)
+            } else {
+                LoginView()
+            }
         }
-        .padding()
     }
 }
 
 #Preview {
     ContentView()
+        .environment(SpotifyAuthService())
+        .environment(StoreKitManager())
+        .environment(PlaybackDataStore())
+        .environment(SpotifyPlaybackService(
+            authService: SpotifyAuthService(),
+            dataStore: PlaybackDataStore()
+        ))
 }
