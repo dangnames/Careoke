@@ -9,7 +9,16 @@ import SwiftUI
 
 @main
 struct CareokeApp: App {
-    @State private var appState = AppState()
+    @State private var appState = AppState.shared
+    @Environment(\.scenePhase) private var scenePhase
+
+    init() {
+        // Register background refresh handler at launch (before app body is evaluated)
+        BackgroundRefreshManager.register(
+            authService: AppState.shared.authService,
+            dataStore: AppState.shared.dataStore
+        )
+    }
 
     var body: some Scene {
         WindowGroup {
@@ -23,8 +32,25 @@ struct CareokeApp: App {
                 }
                 .onChange(of: appState.authService.isAuthenticated) { _, isAuthed in
                     if isAuthed {
-                        // User just logged in — switch to real Spotify
                         appState.playbackService.switchToRealSpotify()
+                        BackgroundRefreshManager.scheduleNextRefresh()
+                    }
+                }
+                .onChange(of: scenePhase) { _, phase in
+                    switch phase {
+                    case .active:
+                        // App came to foreground — start live polling
+                        if appState.authService.isAuthenticated {
+                            appState.playbackService.startPolling()
+                        }
+                    case .background:
+                        // App going to background — stop live polling, schedule BG refresh
+                        appState.playbackService.stopPolling()
+                        if appState.authService.isAuthenticated {
+                            BackgroundRefreshManager.scheduleNextRefresh()
+                        }
+                    default:
+                        break
                     }
                 }
                 .task {
@@ -32,10 +58,9 @@ struct CareokeApp: App {
                     await appState.storeKit.loadProducts()
 
                     if appState.authService.isAuthenticated {
-                        // Already logged in from a previous session
                         appState.playbackService.switchToRealSpotify()
+                        BackgroundRefreshManager.scheduleNextRefresh()
                     } else {
-                        // Write mock data so widget has something before login
                         appState.dataStore.save(MockSpotifyService.playbackState())
                     }
                 }
@@ -46,6 +71,9 @@ struct CareokeApp: App {
 /// Bundles all root-level services so they are created once and never re-allocated.
 @Observable
 final class AppState {
+    /// Shared instance used by background task registration (before @State is ready)
+    static let shared = AppState()
+
     let authService = SpotifyAuthService()
     let storeKit = StoreKitManager()
     let dataStore = PlaybackDataStore()

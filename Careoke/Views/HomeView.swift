@@ -27,10 +27,10 @@ struct HomeView: View {
                 }
             }
             .onAppear {
-                playbackService.startPolling()
-            }
-            .onDisappear {
-                playbackService.stopPolling()
+                // Polling is managed at the app level — just ensure it's running
+                if !playbackService.useMockData {
+                    playbackService.startPolling()
+                }
             }
         }
     }
