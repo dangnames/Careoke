@@ -9,40 +9,39 @@ import SwiftUI
 
 @main
 struct CareokeApp: App {
-    @State private var authService = SpotifyAuthService()
-    @State private var storeKit = StoreKitManager()
-    @State private var dataStore = PlaybackDataStore()
-    @State private var playbackService: SpotifyPlaybackService?
+    @State private var appState = AppState()
 
     var body: some Scene {
         WindowGroup {
             ContentView()
-                .environment(authService)
-                .environment(storeKit)
-                .environment(dataStore)
-                .environment(resolvedPlaybackService)
+                .environment(appState.authService)
+                .environment(appState.storeKit)
+                .environment(appState.dataStore)
+                .environment(appState.playbackService)
                 .onOpenURL { url in
-                    authService.handleCallback(url: url)
+                    appState.authService.handleCallback(url: url)
                 }
                 .task {
-                    await storeKit.listenForTransactions()
-                    await storeKit.loadProducts()
+                    await appState.storeKit.listenForTransactions()
+                    await appState.storeKit.loadProducts()
                     // Write initial mock data so widget has something to show
-                    dataStore.save(MockSpotifyService.playbackState())
+                    appState.dataStore.save(MockSpotifyService.playbackState())
                 }
         }
     }
+}
 
-    /// Lazily create the playback service (needs authService and dataStore)
-    private var resolvedPlaybackService: SpotifyPlaybackService {
-        if let existing = playbackService {
-            return existing
-        }
-        let service = SpotifyPlaybackService(authService: authService, dataStore: dataStore)
-        service.useMockData = !authService.isAuthenticated
-        DispatchQueue.main.async {
-            playbackService = service
-        }
-        return service
+/// Bundles all root-level services so they are created once and never re-allocated.
+@Observable
+final class AppState {
+    let authService = SpotifyAuthService()
+    let storeKit = StoreKitManager()
+    let dataStore = PlaybackDataStore()
+    let playbackService: SpotifyPlaybackService
+
+    init() {
+        let ps = SpotifyPlaybackService(authService: authService, dataStore: dataStore)
+        ps.useMockData = !authService.isAuthenticated
+        self.playbackService = ps
     }
 }
