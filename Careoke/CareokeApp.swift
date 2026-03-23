@@ -6,6 +6,7 @@
 //
 
 import SwiftUI
+import UIKit
 
 @main
 struct CareokeApp: App {
@@ -39,14 +40,16 @@ struct CareokeApp: App {
                 .onChange(of: scenePhase) { _, phase in
                     switch phase {
                     case .active:
-                        // App came to foreground — start live polling
+                        // App came to foreground — ensure polling is running
+                        appState.playbackService.endBackgroundTask()
                         if appState.authService.isAuthenticated {
                             appState.playbackService.startPolling()
                         }
                     case .background:
-                        // App going to background — stop live polling, schedule BG refresh
-                        appState.playbackService.stopPolling()
+                        // App going to background — keep polling alive as long as iOS allows,
+                        // then BGAppRefreshTask takes over when we get suspended
                         if appState.authService.isAuthenticated {
+                            appState.playbackService.beginBackgroundExecution()
                             BackgroundRefreshManager.scheduleNextRefresh()
                         }
                     default:

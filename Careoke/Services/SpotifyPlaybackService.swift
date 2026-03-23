@@ -27,6 +27,8 @@ final class SpotifyPlaybackService {
     private var lyricsCache: [String: [LyricLine]] = [:]
     /// Cache dominant color per album art URL
     private var colorCache: [String: AlbumColor] = [:]
+    /// Background task identifier for extended execution
+    private var backgroundTaskID: UIBackgroundTaskIdentifier = .invalid
 
     init(authService: SpotifyAuthService, dataStore: PlaybackDataStore) {
         self.authService = authService
@@ -62,6 +64,26 @@ final class SpotifyPlaybackService {
         useMockData = false
         mockEngine.stop()
         startPolling()
+    }
+
+    // MARK: - Background Execution
+
+    /// Request extended background execution so polling continues when the app
+    /// moves to the background. iOS grants ~30 seconds (sometimes more).
+    /// Polling keeps running at 5s intervals during this window.
+    /// When time expires, the BGAppRefreshTask fallback takes over.
+    func beginBackgroundExecution() {
+        guard backgroundTaskID == .invalid else { return }
+        backgroundTaskID = UIApplication.shared.beginBackgroundTask(withName: "CareokePoll") { [weak self] in
+            // iOS is about to suspend us — clean up
+            self?.endBackgroundTask()
+        }
+    }
+
+    func endBackgroundTask() {
+        guard backgroundTaskID != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(backgroundTaskID)
+        backgroundTaskID = .invalid
     }
 
     // MARK: - Fetch
