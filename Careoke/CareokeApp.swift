@@ -21,11 +21,23 @@ struct CareokeApp: App {
                 .onOpenURL { url in
                     appState.authService.handleCallback(url: url)
                 }
+                .onChange(of: appState.authService.isAuthenticated) { _, isAuthed in
+                    if isAuthed {
+                        // User just logged in — switch to real Spotify
+                        appState.playbackService.switchToRealSpotify()
+                    }
+                }
                 .task {
                     await appState.storeKit.listenForTransactions()
                     await appState.storeKit.loadProducts()
-                    // Write initial mock data so widget has something to show
-                    appState.dataStore.save(MockSpotifyService.playbackState())
+
+                    if appState.authService.isAuthenticated {
+                        // Already logged in from a previous session
+                        appState.playbackService.switchToRealSpotify()
+                    } else {
+                        // Write mock data so widget has something before login
+                        appState.dataStore.save(MockSpotifyService.playbackState())
+                    }
                 }
         }
     }

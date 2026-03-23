@@ -17,6 +17,7 @@ final class SpotifyAuthService {
     private var refreshToken: String?
     private var tokenExpiry: Date?
     private var codeVerifier: String?
+    private var contextProvider: AuthPresentationContext?
 
     init() {
         loadTokens()
@@ -61,6 +62,12 @@ final class SpotifyAuthService {
                 }
             }
             session.prefersEphemeralWebBrowserSession = false
+
+            // Provide a presentation anchor so the auth sheet has a window
+            let contextProvider = AuthPresentationContext()
+            session.presentationContextProvider = contextProvider
+            // Keep a strong reference until the session completes
+            self.contextProvider = contextProvider
             session.start()
         }
 
@@ -226,6 +233,19 @@ enum SpotifyAuthError: LocalizedError {
         case .noAuthCode: "No authorization code in callback"
         case .notAuthenticated: "Not authenticated with Spotify"
         }
+    }
+}
+
+// MARK: - Presentation Context for ASWebAuthenticationSession
+
+private final class AuthPresentationContext: NSObject, ASWebAuthenticationPresentationContextProviding {
+    func presentationAnchor(for session: ASWebAuthenticationSession) -> ASPresentationAnchor {
+        // Return the first key window scene's window
+        guard let scene = UIApplication.shared.connectedScenes.first as? UIWindowScene,
+              let window = scene.windows.first else {
+            return ASPresentationAnchor()
+        }
+        return window
     }
 }
 

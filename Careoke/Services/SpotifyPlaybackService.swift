@@ -4,6 +4,7 @@
 //
 //  Polls Spotify's "currently playing" endpoint and writes state
 //  to the App Group for the widget to consume.
+//  Fetches synced lyrics from LRCLIB (free, open-source).
 
 import Foundation
 import WidgetKit
@@ -20,6 +21,9 @@ final class SpotifyPlaybackService {
 
     /// When true, uses mock data instead of Spotify API
     var useMockData = true
+
+    /// Cache lyrics per Spotify track ID to avoid re-fetching every poll
+    private var lyricsCache: [String: [LyricLine]] = [:]
 
     init(authService: SpotifyAuthService, dataStore: PlaybackDataStore) {
         self.authService = authService
@@ -47,6 +51,14 @@ final class SpotifyPlaybackService {
         pollingTask?.cancel()
         pollingTask = nil
         mockEngine.stop()
+    }
+
+    // MARK: - Switch to real Spotify after login
+
+    func switchToRealSpotify() {
+        useMockData = false
+        mockEngine.stop()
+        startPolling()
     }
 
     // MARK: - Fetch
@@ -86,6 +98,11 @@ final class SpotifyPlaybackService {
             return .empty
         }
 
+        // 401 = token expired, try refresh
+        if httpResponse.statusCode == 401 {
+            throw SpotifyPlaybackError.apiError(statusCode: 401)
+        }
+
         guard httpResponse.statusCode == 200 else {
             throw SpotifyPlaybackError.apiError(statusCode: httpResponse.statusCode)
         }
@@ -114,15 +131,13 @@ final class SpotifyPlaybackService {
             spotifyID: trackID
         )
 
-        // TODO: Replace with real Musixmatch API integration:
-        //   1. Look up lyrics by track name + artist
-        //   2. GET https://apic-desktop.musixmatch.com/ws/1.1/macro.subtitles.get
-        //      ?format=json&q_track={trackName}&q_artist={artistName}&usertoken={token}
-        //   3. Parse subtitle_list → subtitle → subtitle_body (LRC format)
-        //   4. Convert LRC timestamps to [LyricLine]
-        //
-        // For MVP, use mock lyrics for any track:
-        let lyrics = MockSpotifyService.lyrics
+        // Fetch synced lyrics from LRCLIB (cached per track)
+        let lyrics = await fetchLyrics(
+            trackName: trackName,
+            artistName: artistName,
+            durationSeconds: durationMs / 1000,
+            trackID: trackID
+        )
 
         return PlaybackState(
             track: track,
@@ -132,7 +147,124 @@ final class SpotifyPlaybackService {
             updatedAt: .now
         )
     }
+
+    // MARK: - LRCLIB Lyrics Fetching
+
+    /// Fetches synced lyrics from LRCLIB.net — free, open-source, no API key needed.
+    /// Returns cached lyrics if we already fetched for this track.
+    /// Falls back to plain (unsynced) lyrics if synced aren't available.
+    private func fetchLyrics(trackName: String, artistName: String, durationSeconds: Int, trackID: String) async -> [LyricLine] {
+        // Return cached lyrics if available
+        if let cached = lyricsCache[trackID] {
+            return cached
+        }
+
+        do {
+            let lyrics = try await fetchFromLRCLIB(
+                trackName: trackName,
+                artistName: artistName,
+                durationSeconds: durationSeconds
+            )
+            lyricsCache[trackID] = lyrics
+            return lyrics
+        } catch {
+            print("LRCLIB lyrics fetch failed: \(error) — showing track info only")
+            // Return a single-line fallback so the widget shows something
+            let fallback = [
+                LyricLine(text: "\(trackName)", startMs: 0, endMs: durationSeconds * 1000)
+            ]
+            lyricsCache[trackID] = fallback
+            return fallback
+        }
+    }
+
+    private func fetchFromLRCLIB(trackName: String, artistName: String, durationSeconds: Int) async throws -> [LyricLine] {
+        var components = URLComponents(string: "https://lrclib.net/api/get")!
+        components.queryItems = [
+            URLQueryItem(name: "track_name", value: trackName),
+            URLQueryItem(name: "artist_name", value: artistName),
+            URLQueryItem(name: "duration", value: String(durationSeconds)),
+        ]
+
+        guard let url = components.url else { throw LyricsError.invalidURL }
+
+        var request = URLRequest(url: url)
+        request.setValue("Careoke/1.0 (https://github.com/careoke)", forHTTPHeaderField: "User-Agent")
+
+        let (data, response) = try await URLSession.shared.data(for: request)
+
+        guard let httpResponse = response as? HTTPURLResponse,
+              httpResponse.statusCode == 200 else {
+            throw LyricsError.notFound
+        }
+
+        let json = try JSONSerialization.jsonObject(with: data) as? [String: Any]
+
+        // Prefer synced lyrics (LRC format with timestamps)
+        if let syncedLyrics = json?["syncedLyrics"] as? String, !syncedLyrics.isEmpty {
+            return parseLRC(syncedLyrics)
+        }
+
+        // Fall back to plain lyrics (no timestamps — distribute evenly)
+        if let plainLyrics = json?["plainLyrics"] as? String, !plainLyrics.isEmpty {
+            return distributeEvenly(plainLyrics, durationMs: durationSeconds * 1000)
+        }
+
+        throw LyricsError.notFound
+    }
+
+    /// Parse LRC format: "[mm:ss.xx] lyric text" into [LyricLine]
+    private func parseLRC(_ lrc: String) -> [LyricLine] {
+        let pattern = #"\[(\d{2}):(\d{2})\.(\d{2,3})\]\s*(.*)"#
+        guard let regex = try? NSRegularExpression(pattern: pattern) else { return [] }
+
+        var lines: [(text: String, startMs: Int)] = []
+
+        for line in lrc.components(separatedBy: .newlines) {
+            let range = NSRange(line.startIndex..., in: line)
+            guard let match = regex.firstMatch(in: line, range: range) else { continue }
+
+            let minutes = Int((line as NSString).substring(with: match.range(at: 1))) ?? 0
+            let seconds = Int((line as NSString).substring(with: match.range(at: 2))) ?? 0
+            let centiseconds = Int((line as NSString).substring(with: match.range(at: 3))) ?? 0
+            let text = (line as NSString).substring(with: match.range(at: 4)).trimmingCharacters(in: .whitespaces)
+
+            // Skip empty lines (instrumental breaks)
+            guard !text.isEmpty else { continue }
+
+            // Convert centiseconds (may be 2 or 3 digits) to milliseconds
+            let ms = centiseconds < 100 ? centiseconds * 10 : centiseconds
+            let startMs = (minutes * 60 + seconds) * 1000 + ms
+            lines.append((text: text, startMs: startMs))
+        }
+
+        // Convert to LyricLine with endMs = next line's startMs
+        return lines.enumerated().map { index, item in
+            let endMs = index < lines.count - 1 ? lines[index + 1].startMs : item.startMs + 5000
+            return LyricLine(text: item.text, startMs: item.startMs, endMs: endMs)
+        }
+    }
+
+    /// For plain (unsynced) lyrics: distribute lines evenly across the track duration
+    private func distributeEvenly(_ plainLyrics: String, durationMs: Int) -> [LyricLine] {
+        let lines = plainLyrics.components(separatedBy: .newlines)
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty }
+
+        guard !lines.isEmpty else { return [] }
+
+        let interval = durationMs / lines.count
+        return lines.enumerated().map { index, text in
+            LyricLine(
+                text: text,
+                startMs: index * interval,
+                endMs: (index + 1) * interval
+            )
+        }
+    }
 }
+
+// MARK: - Error Types
 
 enum SpotifyPlaybackError: LocalizedError {
     case invalidResponse
@@ -146,4 +278,9 @@ enum SpotifyPlaybackError: LocalizedError {
         case .parseError: "Failed to parse Spotify response"
         }
     }
+}
+
+private enum LyricsError: Error {
+    case invalidURL
+    case notFound
 }

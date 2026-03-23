@@ -12,7 +12,7 @@ enum AppConstants {
     // MARK: - Spotify
     /// Register your app at https://developer.spotify.com/dashboard
     /// Set redirect URI to: careoke://callback
-    static let spotifyClientID = "YOUR_SPOTIFY_CLIENT_ID"
+    static let spotifyClientID = "6e377721fda1467da7bc3cb12c6e7eed"
     static let spotifyRedirectURI = "careoke://callback"
     static let spotifyAuthURL = "https://accounts.spotify.com/authorize"
     static let spotifyTokenURL = "https://accounts.spotify.com/api/token"
