@@ -18,14 +18,29 @@ final class PlaybackDataStore {
         self.currentState = Self.read(from: defaults) ?? .empty
     }
 
+    /// Track ID from the last time we told the widget to reload.
+    /// We only reload timelines when the track changes — NOT every 5s poll.
+    /// This prevents WidgetKit from throttling us.
+    private var lastReloadedTrackID: String?
+
     // MARK: - Write (called by main app)
 
     func save(_ state: PlaybackState) {
+        let trackChanged = state.track.spotifyID != currentState.track.spotifyID
+        let playbackToggled = state.isPlaying != currentState.isPlaying
+
         currentState = state
         guard let data = try? JSONEncoder().encode(state) else { return }
         defaults?.set(data, forKey: AppConstants.playbackStateKey)
-        // Poke the widget to refresh its timeline
-        WidgetCenter.shared.reloadTimelines(ofKind: AppConstants.widgetKind)
+
+        // Only reload the widget timeline when:
+        // 1. The track changes (new song = new set of lyrics to schedule)
+        // 2. Playback toggled (pause/resume changes timeline behavior)
+        // 3. First write for this track (widget needs initial data)
+        if trackChanged || playbackToggled || lastReloadedTrackID != state.track.spotifyID {
+            lastReloadedTrackID = state.track.spotifyID
+            WidgetCenter.shared.reloadTimelines(ofKind: AppConstants.widgetKind)
+        }
     }
 
     // MARK: - Read (called by widget)

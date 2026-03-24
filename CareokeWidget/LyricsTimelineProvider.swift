@@ -31,26 +31,26 @@ struct LyricsTimelineProvider: TimelineProvider {
     // MARK: - Timeline
 
     func getTimeline(in context: Context, completion: @escaping (Timeline<LyricsWidgetEntry>) -> Void) {
-        guard let state = readPlaybackState(), state.isPlaying else {
-            // Not playing — show static entry, refresh in 30s
+        guard let state = readPlaybackState(), state.isPlaying, !state.lyrics.isEmpty else {
+            // Not playing — show static entry, check again in 30s
             let entry = LyricsWidgetEntry.noTrack
             let timeline = Timeline(entries: [entry], policy: .after(Date().addingTimeInterval(30)))
             completion(timeline)
             return
         }
 
-        // Generate entries for upcoming lyric transitions
+        // ── Generate entries for ALL remaining lyrics in the song ──
+        // This makes the widget self-sufficient: even if the app gets
+        // suspended, lyrics keep advancing based on pre-computed times.
         var entries: [LyricsWidgetEntry] = []
         let now = Date()
         let currentProgress = state.estimatedProgressMs(at: now)
 
-        // Find lyrics that will become current in the next 15 seconds
-        let lookAheadMs = currentProgress + 15_000
-
         for (index, line) in state.lyrics.enumerated() {
-            guard line.startMs >= currentProgress, line.startMs <= lookAheadMs else { continue }
+            // Skip lines already in the past
+            guard line.startMs >= currentProgress - 500 else { continue }
 
-            let offsetMs = line.startMs - currentProgress
+            let offsetMs = max(0, line.startMs - currentProgress)
             let entryDate = now.addingTimeInterval(Double(offsetMs) / 1000.0)
 
             let previous = index > 0 ? state.lyrics[index - 1].text : nil
@@ -68,13 +68,20 @@ struct LyricsTimelineProvider: TimelineProvider {
             ))
         }
 
-        // Always include a "now" entry if we have none
+        // Always include a "now" entry
         if entries.isEmpty {
             entries.append(buildEntry(at: now))
         }
 
-        // Request refresh after the last entry + a small buffer
-        let refreshDate = (entries.last?.date ?? now).addingTimeInterval(10)
+        // Calculate when the song ends, then refresh to pick up the next track
+        let remainingMs = state.track.durationMs - currentProgress
+        let songEndDate = now.addingTimeInterval(Double(remainingMs) / 1000.0 + 5)
+
+        // Refresh when the song should be over (to pick up the next track),
+        // or in 5 minutes max (whichever is sooner) as a safety net
+        let maxRefresh = now.addingTimeInterval(300)
+        let refreshDate = min(songEndDate, maxRefresh)
+
         let timeline = Timeline(entries: entries, policy: .after(refreshDate))
         completion(timeline)
     }
