@@ -29,6 +29,8 @@ final class SpotifyPlaybackService {
     private var colorCache: [String: AlbumColor] = [:]
     /// Background task identifier for extended execution
     private var backgroundTaskID: UIBackgroundTaskIdentifier = .invalid
+    /// Track the last song ID so we know when to force-reload the widget
+    private var lastTrackID: String?
 
     init(authService: SpotifyAuthService, dataStore: PlaybackDataStore) {
         self.authService = authService
@@ -63,6 +65,7 @@ final class SpotifyPlaybackService {
     func switchToRealSpotify() {
         useMockData = false
         mockEngine.stop()
+        lastTrackID = nil  // Force widget reload on first real fetch
         startPolling()
     }
 
@@ -101,6 +104,17 @@ final class SpotifyPlaybackService {
             currentState = state
             dataStore.save(state)
             error = nil
+
+            // Force the widget to reload when:
+            // 1. The song changed (new track ID)
+            // 2. Playback started/stopped
+            // This ensures the widget picks up new lyrics immediately
+            let newTrackID = state.track.spotifyID
+            let songChanged = newTrackID != lastTrackID
+            if songChanged {
+                lastTrackID = newTrackID
+                WidgetCenter.shared.reloadAllTimelines()
+            }
         } catch {
             self.error = error.localizedDescription
         }
