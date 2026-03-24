@@ -34,17 +34,17 @@ struct LyricsTimelineProvider: TimelineProvider {
         let now = Date()
 
         guard let state = readPlaybackState(), state.isPlaying, !state.lyrics.isEmpty else {
-            // Not playing — show static entry, check again in 15s
+            // Not playing — show static entry, check again in 5s
             let entry = LyricsWidgetEntry.noTrack
-            let timeline = Timeline(entries: [entry], policy: .after(now.addingTimeInterval(15)))
+            let timeline = Timeline(entries: [entry], policy: .after(now.addingTimeInterval(5)))
             completion(timeline)
             return
         }
 
-        // If the data is very stale (>2 minutes), show what we have but
-        // request a refresh soon so the widget picks up new App Group data
+        // If the data is stale (>30s), request refresh quickly so the
+        // widget picks up fresh App Group data from the polling service
         let dataAge = now.timeIntervalSince(state.updatedAt)
-        let isStale = dataAge > 120
+        let isStale = dataAge > 30
 
         // ── Generate entries for remaining lyrics in the song ──
         // Pre-compute one entry per lyric transition so the widget keeps
@@ -84,17 +84,19 @@ struct LyricsTimelineProvider: TimelineProvider {
         }
 
         // Determine when to ask WidgetKit for a fresh timeline:
-        // - If data is stale: refresh in 15s (try to pick up fresh App Group data)
-        // - If song is about to end: refresh when it ends + 3s
-        // - Safety net: refresh in 60s max so we catch song changes quickly
+        // - If data is stale: refresh in 5s to pick up new data ASAP
+        // - If song is about to end: refresh when it ends + 2s
+        // - Safety net: refresh in 5s max so we always have fresh data
+        //   (Note: WidgetKit may throttle this, but reloadAllTimelines()
+        //   from the app bypasses throttling on song changes)
         let remainingMs = state.track.durationMs - currentProgress
-        let songEndDate = now.addingTimeInterval(Double(remainingMs) / 1000.0 + 3)
+        let songEndDate = now.addingTimeInterval(Double(remainingMs) / 1000.0 + 2)
 
         let refreshDate: Date
         if isStale {
-            refreshDate = now.addingTimeInterval(15)
+            refreshDate = now.addingTimeInterval(5)
         } else {
-            refreshDate = min(songEndDate, now.addingTimeInterval(60))
+            refreshDate = min(songEndDate, now.addingTimeInterval(5))
         }
 
         let timeline = Timeline(entries: entries, policy: .after(refreshDate))
