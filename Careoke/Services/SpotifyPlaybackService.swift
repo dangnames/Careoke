@@ -105,16 +105,18 @@ final class SpotifyPlaybackService {
             dataStore.save(state)
             error = nil
 
-            // Force the widget to reload when:
-            // 1. The song changed (new track ID)
-            // 2. Playback started/stopped
-            // This ensures the widget picks up new lyrics immediately
+            // Always reload widget timelines on every poll.
+            // On song changes, the widget gets a completely new set of
+            // pre-computed entries for the entire song. On same-song polls,
+            // the widget recalibrates its timeline with fresh progress data
+            // (correcting any drift from estimated timestamps).
+            // WidgetKit may throttle these, but song-change reloads and
+            // the pre-computed entries ensure lyrics keep flowing regardless.
             let newTrackID = state.track.spotifyID
-            let songChanged = newTrackID != lastTrackID
-            if songChanged {
+            if newTrackID != lastTrackID {
                 lastTrackID = newTrackID
-                WidgetCenter.shared.reloadAllTimelines()
             }
+            WidgetCenter.shared.reloadAllTimelines()
         } catch {
             self.error = error.localizedDescription
         }

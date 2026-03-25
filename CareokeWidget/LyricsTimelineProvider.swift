@@ -4,6 +4,12 @@
 //
 //  Reads PlaybackState from App Group and generates timeline entries
 //  aligned to lyric transitions for smooth updates.
+//
+//  IMPORTANT: WidgetKit heavily throttles refresh requests, especially
+//  on CarPlay (~60s minimum). We CANNOT rely on frequent refreshes.
+//  Instead, we pre-compute an entry for EVERY remaining lyric line in
+//  the song so the widget advances entirely on its own. The refresh
+//  policy is only used to detect song changes or playback state changes.
 
 import WidgetKit
 import Foundation
@@ -34,34 +40,28 @@ struct LyricsTimelineProvider: TimelineProvider {
         let now = Date()
 
         guard let state = readPlaybackState(), state.isPlaying, !state.lyrics.isEmpty else {
-            // Not playing — show static entry, check again in 5s
+            // Not playing — show static entry, check again soon
+            // WidgetKit will throttle this but that's fine for idle state
             let entry = LyricsWidgetEntry.noTrack
-            let timeline = Timeline(entries: [entry], policy: .after(now.addingTimeInterval(5)))
+            let timeline = Timeline(entries: [entry], policy: .after(now.addingTimeInterval(10)))
             completion(timeline)
             return
         }
 
-        // If the data is stale (>30s), request refresh quickly so the
-        // widget picks up fresh App Group data from the polling service
-        let dataAge = now.timeIntervalSince(state.updatedAt)
-        let isStale = dataAge > 30
-
-        // ── Generate entries for remaining lyrics in the song ──
-        // Pre-compute one entry per lyric transition so the widget keeps
-        // advancing even if the app is suspended and can't push updates.
+        // ── Generate an entry for EVERY remaining lyric line in the song ──
+        // This is the key insight: we cannot rely on WidgetKit refreshes
+        // for lyric-by-lyric updates because CarPlay throttles to ~60s.
+        // By pre-computing ALL future entries, the widget advances lyrics
+        // entirely on its own without any refresh needed until the song ends.
         var entries: [LyricsWidgetEntry] = []
         let currentProgress = state.estimatedProgressMs(at: now)
 
         for (index, line) in state.lyrics.enumerated() {
-            // Skip lines already in the past (with small buffer)
+            // Skip lines already in the past (with small buffer for current line)
             guard line.startMs >= currentProgress - 500 else { continue }
 
             let offsetMs = max(0, line.startMs - currentProgress)
             let entryDate = now.addingTimeInterval(Double(offsetMs) / 1000.0)
-
-            // Don't generate entries more than 4 minutes into the future —
-            // by then we should have fresh data from the app
-            guard entryDate.timeIntervalSince(now) < 240 else { break }
 
             let previous = index > 0 ? state.lyrics[index - 1].text : nil
             let next = index < state.lyrics.count - 1 ? state.lyrics[index + 1].text : nil
@@ -78,26 +78,37 @@ struct LyricsTimelineProvider: TimelineProvider {
             ))
         }
 
-        // Always include a "now" entry
-        if entries.isEmpty {
-            entries.append(buildEntry(at: now))
+        // Add a "song ended" entry after the last lyric
+        if let lastLyric = state.lyrics.last {
+            let endOffsetMs = max(0, lastLyric.endMs - currentProgress)
+            let endDate = now.addingTimeInterval(Double(endOffsetMs) / 1000.0 + 1)
+            entries.append(LyricsWidgetEntry(
+                date: endDate,
+                trackName: state.track.name,
+                artistName: state.track.artist,
+                previousLine: lastLyric.text,
+                currentLine: "...",
+                nextLine: nil,
+                isPlaying: true,
+                albumColor: state.albumColor
+            ))
         }
 
-        // Determine when to ask WidgetKit for a fresh timeline:
-        // - If data is stale: refresh in 5s to pick up new data ASAP
-        // - If song is about to end: refresh when it ends + 2s
-        // - Safety net: refresh in 5s max so we always have fresh data
-        //   (Note: WidgetKit may throttle this, but reloadAllTimelines()
-        //   from the app bypasses throttling on song changes)
+        // Always include a "now" entry at the front
+        if entries.isEmpty || (entries.first?.date ?? now) > now {
+            entries.insert(buildEntry(at: now), at: 0)
+        }
+
+        // ── Refresh policy: when WidgetKit should rebuild the timeline ──
+        // After the song ends (+ buffer for next song detection).
+        // Also request a refresh in 30s as a safety net — WidgetKit may
+        // throttle this on CarPlay, but the pre-computed entries keep
+        // lyrics flowing regardless. When the app calls reloadAllTimelines()
+        // on a song change, that bypasses throttling and gives us fresh data.
         let remainingMs = state.track.durationMs - currentProgress
         let songEndDate = now.addingTimeInterval(Double(remainingMs) / 1000.0 + 2)
-
-        let refreshDate: Date
-        if isStale {
-            refreshDate = now.addingTimeInterval(5)
-        } else {
-            refreshDate = min(songEndDate, now.addingTimeInterval(5))
-        }
+        let safetyRefresh = now.addingTimeInterval(30)
+        let refreshDate = min(songEndDate, safetyRefresh)
 
         let timeline = Timeline(entries: entries, policy: .after(refreshDate))
         completion(timeline)
