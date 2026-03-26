@@ -29,8 +29,10 @@ final class SpotifyPlaybackService {
     private var colorCache: [String: AlbumColor] = [:]
     /// Background task identifier for extended execution
     private var backgroundTaskID: UIBackgroundTaskIdentifier = .invalid
-    /// Track the last song ID so we know when to force-reload the widget
+    /// Track the last song ID and play state so we only reload the widget
+    /// timeline on actual changes (song change or play/pause toggle)
     private var lastTrackID: String?
+    private var lastIsPlaying: Bool = false
 
     init(authService: SpotifyAuthService, dataStore: PlaybackDataStore) {
         self.authService = authService
@@ -105,18 +107,24 @@ final class SpotifyPlaybackService {
             dataStore.save(state)
             error = nil
 
-            // Always reload widget timelines on every poll.
-            // On song changes, the widget gets a completely new set of
-            // pre-computed entries for the entire song. On same-song polls,
-            // the widget recalibrates its timeline with fresh progress data
-            // (correcting any drift from estimated timestamps).
-            // WidgetKit may throttle these, but song-change reloads and
-            // the pre-computed entries ensure lyrics keep flowing regardless.
+            // ONLY reload widget timelines on song changes or playback
+            // state changes. DO NOT reload on every poll — this is critical
+            // for CarPlay. Each reload replaces the entire pre-computed
+            // timeline, and CarPlay's WidgetKit is slow to process reloads.
+            // If we reload every 5s, the pre-computed entries never get a
+            // chance to advance naturally — the widget freezes between reloads.
+            // By only reloading on song changes, the pre-computed entries
+            // (one per lyric line for the entire song) advance autonomously.
             let newTrackID = state.track.spotifyID
-            if newTrackID != lastTrackID {
-                lastTrackID = newTrackID
+            let wasPlaying = lastIsPlaying
+            let songChanged = newTrackID != lastTrackID
+            let playbackToggled = state.isPlaying != wasPlaying
+            lastTrackID = newTrackID
+            lastIsPlaying = state.isPlaying
+
+            if songChanged || playbackToggled {
+                WidgetCenter.shared.reloadAllTimelines()
             }
-            WidgetCenter.shared.reloadAllTimelines()
         } catch {
             self.error = error.localizedDescription
         }

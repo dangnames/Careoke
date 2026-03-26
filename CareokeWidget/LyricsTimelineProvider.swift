@@ -99,16 +99,15 @@ struct LyricsTimelineProvider: TimelineProvider {
             entries.insert(buildEntry(at: now), at: 0)
         }
 
-        // ── Refresh policy: when WidgetKit should rebuild the timeline ──
-        // After the song ends (+ buffer for next song detection).
-        // Also request a refresh in 30s as a safety net — WidgetKit may
-        // throttle this on CarPlay, but the pre-computed entries keep
-        // lyrics flowing regardless. When the app calls reloadAllTimelines()
-        // on a song change, that bypasses throttling and gives us fresh data.
+        // ── Refresh policy: ONLY refresh when the song ends ──
+        // DO NOT add a short safety-net refresh (e.g. 30s). On CarPlay,
+        // every refresh REPLACES the entire pre-computed timeline, and
+        // CarPlay's WidgetKit is slow to rebuild — causing the widget to
+        // freeze for seconds during each refresh. Let the pre-computed
+        // entries advance lyrics autonomously for the entire song.
+        // Song changes are handled by the app calling reloadAllTimelines().
         let remainingMs = state.track.durationMs - currentProgress
-        let songEndDate = now.addingTimeInterval(Double(remainingMs) / 1000.0 + 2)
-        let safetyRefresh = now.addingTimeInterval(30)
-        let refreshDate = min(songEndDate, safetyRefresh)
+        let refreshDate = now.addingTimeInterval(Double(remainingMs) / 1000.0 + 2)
 
         let timeline = Timeline(entries: entries, policy: .after(refreshDate))
         completion(timeline)
