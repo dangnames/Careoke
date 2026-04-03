@@ -10,7 +10,7 @@ import WidgetKit
 struct CareokeLiveActivity: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: CareokeActivityAttributes.self) { context in
-            // Lock screen / banner
+            // Lock screen / banner / CarPlay
             LiveActivityView(context: context)
                 .activityBackgroundTint(.black)
                 .activitySystemActionForegroundColor(.white)
@@ -56,5 +56,7 @@ struct CareokeLiveActivity: Widget {
                     .foregroundStyle(.green)
             }
         }
+        // Show this Live Activity as a widget on CarPlay dashboard
+        .supplementalActivityFamilies([.small])
     }
 }
