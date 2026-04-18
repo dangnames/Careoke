@@ -2,7 +2,12 @@
 //  LiveActivityView.swift
 //  CareokeWidget
 //
-//  Lock screen and Dynamic Island views for live lyrics.
+//  Renders on CarPlay dashboard (via .supplementalActivityFamilies([.small])),
+//  iPhone lock screen, and Dynamic Island.
+//
+//  This is the PRIMARY real-time lyrics display — it updates in sync with
+//  ActivityKit's update() calls every 5 seconds, bypassing WidgetKit's
+//  CarPlay throttling.
 
 import ActivityKit
 import SwiftUI
@@ -11,56 +16,94 @@ import WidgetKit
 struct LiveActivityView: View {
     let context: ActivityViewContext<CareokeActivityAttributes>
 
+    private var tintColor: Color {
+        Color(
+            red: context.state.albumColorRed,
+            green: context.state.albumColorGreen,
+            blue: context.state.albumColorBlue
+        )
+    }
+
     var body: some View {
-        // Lock screen / banner expanded view
-        VStack(alignment: .leading, spacing: 8) {
-            // Track info
-            HStack {
-                Image(systemName: "music.mic")
-                    .foregroundStyle(.green)
-                VStack(alignment: .leading, spacing: 2) {
+        VStack(alignment: .leading, spacing: 0) {
+            // ── Header: track + artist (compact) ──
+            HStack(spacing: 6) {
+                RoundedRectangle(cornerRadius: 2)
+                    .fill(tintColor)
+                    .frame(width: 3, height: 22)
+
+                VStack(alignment: .leading, spacing: 1) {
                     Text(context.state.trackName)
-                        .font(.caption)
-                        .fontWeight(.medium)
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(.white.opacity(0.85))
                         .lineLimit(1)
-                    Text(context.attributes.artistName)
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
+
+                    Text(context.state.artistName)
+                        .font(.system(size: 10, weight: .medium))
+                        .foregroundStyle(.white.opacity(0.5))
+                        .lineLimit(1)
                 }
                 Spacer()
             }
 
-            // Current lyric — large and bold
-            Text(context.state.currentLine)
-                .font(.title3.bold())
-                .lineLimit(2)
+            Spacer(minLength: 6)
 
-            // Next lyric
-            if let next = context.state.nextLine {
-                Text(next)
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
+            // ── Lyrics: previous / CURRENT / next ──
+            VStack(alignment: .leading, spacing: 4) {
+                if let previous = context.state.previousLine {
+                    Text(previous)
+                        .font(.system(size: 12, weight: .regular))
+                        .foregroundStyle(.white.opacity(0.3))
+                        .lineLimit(1)
+                }
+
+                // Current lyric — large, bold, high contrast
+                Text(context.state.currentLine)
+                    .font(.system(size: 17, weight: .bold))
+                    .foregroundStyle(.white)
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.65)
+
+                if let next = context.state.nextLine {
+                    Text(next)
+                        .font(.system(size: 12, weight: .regular))
+                        .foregroundStyle(.white.opacity(0.3))
+                        .lineLimit(1)
+                }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
+
+            Spacer(minLength: 4)
 
             // Progress bar
             GeometryReader { geo in
                 ZStack(alignment: .leading) {
                     Capsule()
-                        .fill(.quaternary)
-                        .frame(height: 3)
+                        .fill(.white.opacity(0.12))
+                        .frame(height: 2)
                     Capsule()
-                        .fill(.green)
-                        .frame(width: geo.size.width * context.state.progressFraction, height: 3)
+                        .fill(tintColor)
+                        .frame(width: geo.size.width * context.state.progressFraction, height: 2)
                 }
             }
-            .frame(height: 3)
+            .frame(height: 2)
         }
-        .padding(16)
+        .padding(12)
+        .background {
+            ZStack {
+                Color.black
+                RadialGradient(
+                    colors: [tintColor.opacity(0.4), tintColor.opacity(0.1), .clear],
+                    center: .topLeading,
+                    startRadius: 0,
+                    endRadius: 250
+                )
+            }
+        }
     }
 }
 
-// MARK: - Dynamic Island Views
+// MARK: - Dynamic Island helpers (unused but kept for future use)
 
 struct CompactLeadingView: View {
     let context: ActivityViewContext<CareokeActivityAttributes>
@@ -87,27 +130,16 @@ struct ExpandedView: View {
     var body: some View {
         VStack(spacing: 8) {
             HStack {
-                Text(context.state.trackName)
-                    .font(.caption)
+                Text(context.state.trackName).font(.caption)
                 Spacer()
-                Text(context.attributes.artistName)
+                Text(context.state.artistName)
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
-
             Text(context.state.currentLine)
                 .font(.headline)
                 .lineLimit(2)
                 .frame(maxWidth: .infinity, alignment: .leading)
-
-            // Progress bar
-            GeometryReader { geo in
-                ZStack(alignment: .leading) {
-                    Capsule().fill(.quaternary).frame(height: 3)
-                    Capsule().fill(.green).frame(width: geo.size.width * context.state.progressFraction, height: 3)
-                }
-            }
-            .frame(height: 3)
         }
         .padding()
     }
@@ -115,7 +147,6 @@ struct ExpandedView: View {
 
 struct MinimalView: View {
     var body: some View {
-        Image(systemName: "music.mic")
-            .foregroundStyle(.green)
+        Image(systemName: "music.mic").foregroundStyle(.green)
     }
 }

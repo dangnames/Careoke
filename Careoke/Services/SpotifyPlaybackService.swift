@@ -107,14 +107,10 @@ final class SpotifyPlaybackService {
             dataStore.save(state)
             error = nil
 
-            // ONLY reload widget timelines on song changes or playback
-            // state changes. DO NOT reload on every poll — this is critical
-            // for CarPlay. Each reload replaces the entire pre-computed
-            // timeline, and CarPlay's WidgetKit is slow to process reloads.
-            // If we reload every 5s, the pre-computed entries never get a
-            // chance to advance naturally — the widget freezes between reloads.
-            // By only reloading on song changes, the pre-computed entries
-            // (one per lyric line for the entire song) advance autonomously.
+            // Widget timeline: only reload on song/playback changes to avoid
+            // CarPlay's slow-reload problem. Pre-computed entries advance
+            // autonomously on iPhone. (CarPlay will still be ~60s cadence —
+            // that's why we use the Live Activity below for real-time.)
             let newTrackID = state.track.spotifyID
             let wasPlaying = lastIsPlaying
             let songChanged = newTrackID != lastTrackID
@@ -125,6 +121,15 @@ final class SpotifyPlaybackService {
             if songChanged || playbackToggled {
                 WidgetCenter.shared.reloadAllTimelines()
             }
+
+            // Live Activity: update EVERY poll (5s). This is the PRIMARY
+            // real-time lyrics display on CarPlay dashboard via
+            // .supplementalActivityFamilies([.small]). ActivityKit updates
+            // are NOT throttled the way WidgetKit timelines are.
+            // IMPORTANT: Just call update() — never restart. All dynamic
+            // data lives in ContentState, so song changes are just state
+            // updates with no flicker.
+            LiveActivityManager.update(with: state)
         } catch {
             self.error = error.localizedDescription
         }
