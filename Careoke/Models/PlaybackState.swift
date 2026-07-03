@@ -12,7 +12,7 @@ struct AlbumColor: Codable, Hashable {
     let green: Double
     let blue: Double
 
-    static let defaultColor = AlbumColor(red: 0.15, green: 0.15, blue: 0.15)
+    nonisolated static let defaultColor = AlbumColor(red: 0.15, green: 0.15, blue: 0.15)
 }
 
 struct PlaybackState: Codable {

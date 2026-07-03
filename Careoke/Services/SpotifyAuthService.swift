@@ -18,6 +18,10 @@ final class SpotifyAuthService {
     private var tokenExpiry: Date?
     private var codeVerifier: String?
     private var contextProvider: AuthPresentationContext?
+    /// Single-flight refresh: the poll loop and background refresh can both
+    /// request a token at the same moment — they must share one refresh call,
+    /// or the second one submits an already-rotated (invalid) refresh token.
+    private var refreshTask: Task<Void, Error>?
 
     init() {
         loadTokens()
@@ -94,12 +98,32 @@ final class SpotifyAuthService {
     /// Get a valid access token, refreshing if needed
     func validAccessToken() async throws -> String {
         if let expiry = tokenExpiry, Date.now > expiry.addingTimeInterval(-60) {
-            try await refreshAccessToken()
+            if let inFlight = refreshTask {
+                try await inFlight.value
+            } else {
+                let task = Task { try await refreshAccessToken() }
+                refreshTask = task
+                defer { refreshTask = nil }
+                try await task.value
+            }
         }
         guard let token = accessToken else {
             throw SpotifyAuthError.notAuthenticated
         }
         return token
+    }
+
+    /// Refresh regardless of the stored expiry — used when Spotify returns
+    /// 401 for a token we believed was still valid.
+    func forceRefresh() async throws {
+        if let inFlight = refreshTask {
+            try await inFlight.value
+            return
+        }
+        let task = Task { try await refreshAccessToken() }
+        refreshTask = task
+        defer { refreshTask = nil }
+        try await task.value
     }
 
     func logout() {
@@ -153,7 +177,21 @@ final class SpotifyAuthService {
             .joined(separator: "&")
             .data(using: .utf8)
 
-        let (data, _) = try await URLSession.shared.data(for: request)
+        let (data, response) = try await URLSession.shared.data(for: request)
+
+        if let httpResponse = response as? HTTPURLResponse, httpResponse.statusCode != 200 {
+            // 400 invalid_grant means the refresh token is revoked — the user
+            // must reconnect. Anything else (429, 5xx, network) is transient:
+            // keep the tokens and let the next poll retry.
+            if httpResponse.statusCode == 400,
+               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+               json["error"] as? String == "invalid_grant" {
+                logout()
+                throw SpotifyAuthError.notAuthenticated
+            }
+            throw SpotifyAuthError.refreshFailed(statusCode: httpResponse.statusCode)
+        }
+
         let tokenResponse = try JSONDecoder().decode(TokenResponse.self, from: data)
         saveTokens(tokenResponse)
     }
@@ -225,6 +263,7 @@ enum SpotifyAuthError: LocalizedError {
     case noCallback
     case noAuthCode
     case notAuthenticated
+    case refreshFailed(statusCode: Int)
 
     var errorDescription: String? {
         switch self {
@@ -232,6 +271,7 @@ enum SpotifyAuthError: LocalizedError {
         case .noCallback: "No callback received from Spotify"
         case .noAuthCode: "No authorization code in callback"
         case .notAuthenticated: "Not authenticated with Spotify"
+        case .refreshFailed(let code): "Token refresh failed (HTTP \(code)) — will retry"
         }
     }
 }

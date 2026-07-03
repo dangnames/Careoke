@@ -11,6 +11,7 @@ struct SettingsView: View {
     @Environment(StoreKitManager.self) private var storeKit
 
     @State private var showSubscription = false
+    @AppStorage(AppConstants.keepAliveEnabledKey) private var keepAliveEnabled = true
 
     var body: some View {
         List {
@@ -26,7 +27,7 @@ struct SettingsView: View {
                     Button("Disconnect", role: .destructive) {
                         authService.logout()
                         playbackService.stopPolling()
-                        LiveActivityManager.stop()
+                        LiveActivityManager.shared.stop()
                     }
                 } else {
                     HStack {
@@ -63,18 +64,25 @@ struct SettingsView: View {
             Section {
                 if LiveActivityManager.isAvailable {
                     HStack {
-                        Image(systemName: LiveActivityManager.isRunning ? "dot.radiowaves.left.and.right" : "circle.dotted")
-                            .foregroundStyle(LiveActivityManager.isRunning ? .green : .secondary)
+                        Image(systemName: LiveActivityManager.shared.isRunning ? "dot.radiowaves.left.and.right" : "circle.dotted")
+                            .foregroundStyle(LiveActivityManager.shared.isRunning ? .green : .secondary)
                         Text("Live Activity")
                         Spacer()
-                        Text(LiveActivityManager.isRunning ? "Active" : "Not running")
+                        Text(LiveActivityManager.shared.isRunning ? "Active" : "Not running")
                             .foregroundStyle(.secondary)
                             .font(.subheadline)
                     }
 
-                    if LiveActivityManager.isRunning {
+                    Toggle("Keep Lyrics Live in Background", isOn: $keepAliveEnabled)
+                        .onChange(of: keepAliveEnabled) { _, enabled in
+                            if !enabled {
+                                BackgroundKeepAlive.shared.stop()
+                            }
+                        }
+
+                    if LiveActivityManager.shared.isRunning {
                         Button("Stop Live Activity", role: .destructive) {
-                            LiveActivityManager.stop()
+                            LiveActivityManager.shared.stop()
                         }
                     }
                 } else {
@@ -85,7 +93,7 @@ struct SettingsView: View {
             } header: {
                 Text("CarPlay Lyrics")
             } footer: {
-                Text("The Live Activity displays real-time lyrics on your CarPlay dashboard and iPhone lock screen. It starts automatically when you play music on Spotify.")
+                Text("Lyrics on CarPlay update from your phone, so Careoke holds a silent audio session (mixed with Spotify — you won't hear anything) to keep updating while you drive. Turning this off makes lyrics freeze about 30 seconds after you leave the app.")
                     .font(.caption)
             }
 
@@ -116,7 +124,7 @@ struct SettingsView: View {
                 HStack {
                     Text("Version")
                     Spacer()
-                    Text("1.0.0")
+                    Text(Bundle.main.appVersionDisplay)
                         .foregroundStyle(.secondary)
                 }
             }
@@ -125,5 +133,13 @@ struct SettingsView: View {
         .sheet(isPresented: $showSubscription) {
             SubscriptionView()
         }
+    }
+}
+
+private extension Bundle {
+    var appVersionDisplay: String {
+        let version = infoDictionary?["CFBundleShortVersionString"] as? String ?? "?"
+        let build = infoDictionary?["CFBundleVersion"] as? String ?? "?"
+        return "\(version) (\(build))"
     }
 }

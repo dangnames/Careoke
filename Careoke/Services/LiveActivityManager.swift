@@ -5,94 +5,189 @@
 //  Manages a single long-lived Live Activity for CarPlay lyrics.
 //
 //  LIFECYCLE:
-//  1. First playback poll with lyrics → start activity
-//  2. Every subsequent poll → update activity (never restart)
-//  3. User explicitly stops Spotify → end activity
-//  4. Song change → just update, since all data is in ContentState
+//  1. First playback poll with lyrics → start activity (adopting any
+//     activity left over from a previous app launch instead of stacking
+//     a duplicate on top of it)
+//  2. Every poll → update activity content immediately, then schedule an
+//     update at each upcoming lyric line boundary so lines flip exactly
+//     on time — not on the next poll tick. The schedule covers the whole
+//     rest of the song, so lyrics keep advancing even if the network
+//     drops (tunnels, dead zones); the next successful poll re-syncs it.
+//  3. Song change → just another content update (all dynamic data lives
+//     in ContentState; attributes never change)
+//  4. Session idle / logout → end activity
 //
-//  This is the PRIMARY real-time lyrics display for CarPlay because
-//  the Live Activity UI renders on the CarPlay dashboard via
-//  .supplementalActivityFamilies([.small]) without any WidgetKit
-//  throttling. Updates via ActivityKit are direct and honor 5s cadence.
+//  This is the PRIMARY real-time lyrics display for CarPlay via
+//  .supplementalActivityFamilies([.small]). It only works while the app
+//  process is alive — BackgroundKeepAlive keeps it alive during drives.
 
 import ActivityKit
 import Foundation
 
-enum LiveActivityManager {
+@MainActor
+@Observable
+final class LiveActivityManager {
+    static let shared = LiveActivityManager()
 
     // MARK: - State
 
-    private static var currentActivity: Activity<CareokeActivityAttributes>?
+    private var currentActivity: Activity<CareokeActivityAttributes>?
+    /// Most recent playback state — line-boundary updates read this at fire
+    /// time so they always render from the freshest position estimate.
+    private var latestState: PlaybackState?
+    /// Fires an activity update at each upcoming lyric line boundary.
+    private var scheduleTask: Task<Void, Never>?
+    /// Serializes activity.update() calls — a slow update from poll N landing
+    /// after poll N+1's would briefly jump lyrics backwards.
+    private var updateTask: Task<Void, Never>?
 
     /// True if Live Activities are enabled by the user in system settings.
-    static var isAvailable: Bool {
+    nonisolated static var isAvailable: Bool {
         ActivityAuthorizationInfo().areActivitiesEnabled
     }
 
-    /// True if we currently have a running activity.
-    static var isRunning: Bool {
-        guard let activity = currentActivity else { return false }
-        return activity.activityState == .active
-    }
+    /// True if we currently have a running activity (observable for Settings UI).
+    private(set) var isRunning = false
+
+    private init() {}
 
     // MARK: - Public API
 
-    /// Update the Live Activity with current playback state.
-    /// Starts a new activity if none exists; otherwise just updates content.
-    /// Called every 5 seconds from SpotifyPlaybackService.
-    /// CRITICAL: Never ends the activity here — only updates.
-    static func update(with state: PlaybackState) {
-        guard isAvailable else { return }
-        guard state.isPlaying, !state.lyrics.isEmpty else { return }
+    /// Called after every successful playback poll.
+    func sync(with state: PlaybackState) {
+        latestState = state
 
-        let content = makeContent(from: state)
-
-        // Reuse existing activity if it's still active
-        if let activity = currentActivity, activity.activityState == .active {
-            Task {
-                await activity.update(content)
-            }
+        guard Self.isAvailable else { return }
+        guard !state.lyrics.isEmpty, state.track.durationMs > 0 else {
+            // Nothing playing (Spotify 204) — keep the activity but stop
+            // advancing lines. The idle timeout in SpotifyPlaybackService
+            // ends the session if this persists.
+            scheduleTask?.cancel()
             return
         }
 
-        // Otherwise start a new one
-        startActivity(content: content)
+        ensureActivity(with: state)
+        pushUpdate(using: state)
+        scheduleLineUpdates(for: state)
     }
 
-    /// Explicitly end the current activity (e.g. user logged out,
-    /// or a long period of no playback). This is the ONLY place that
-    /// dismisses the activity — never call this on transient empty states.
-    static func stop() {
-        guard let activity = currentActivity else { return }
-        let finalState = activity.content.state
-        Task {
-            await activity.end(
-                ActivityContent(state: finalState, staleDate: nil),
-                dismissalPolicy: .immediate
-            )
-        }
+    /// Explicitly end the current activity (logout, user request, or
+    /// prolonged idle). Never called on transient empty states.
+    func stop() {
+        scheduleTask?.cancel()
+        scheduleTask = nil
+        latestState = nil
+
+        // End our activity AND any orphans from previous launches.
+        let activities = Activity<CareokeActivityAttributes>.activities
         currentActivity = nil
+        isRunning = false
+        Task {
+            for activity in activities {
+                await activity.end(
+                    ActivityContent(state: activity.content.state, staleDate: nil),
+                    dismissalPolicy: .immediate
+                )
+            }
+        }
     }
 
-    // MARK: - Private
+    // MARK: - Activity lifecycle
 
-    private static func startActivity(content: ActivityContent<CareokeActivityAttributes.ContentState>) {
+    private func ensureActivity(with state: PlaybackState) {
+        if let activity = currentActivity, activity.activityState == .active {
+            return
+        }
+
+        // Adopt an activity that survived an app relaunch rather than
+        // starting a duplicate next to a frozen zombie.
+        let existing = Activity<CareokeActivityAttributes>.activities
+        if let adopted = existing.first(where: { $0.activityState == .active }) {
+            currentActivity = adopted
+            isRunning = true
+            // End any extra duplicates that may have stacked up.
+            for extra in existing where extra.id != adopted.id {
+                Task { await extra.end(nil, dismissalPolicy: .immediate) }
+            }
+            print("LiveActivity: adopted existing session \(adopted.attributes.sessionID)")
+            return
+        }
+
+        // Start fresh. Note: iOS only allows starting from the foreground;
+        // if this fails in the background we retry on a later poll (and
+        // succeed next time the user opens the app).
         let attributes = CareokeActivityAttributes(sessionID: UUID().uuidString)
-
         do {
             let activity = try Activity.request(
                 attributes: attributes,
-                content: content,
+                content: makeContent(from: state),
                 pushType: nil
             )
             currentActivity = activity
-            print("LiveActivity: Started session \(attributes.sessionID)")
+            isRunning = true
+            print("LiveActivity: started session \(attributes.sessionID)")
         } catch {
-            print("LiveActivity: Failed to start: \(error)")
+            isRunning = false
+            print("LiveActivity: failed to start: \(error)")
         }
     }
 
-    private static func makeContent(from state: PlaybackState) -> ActivityContent<CareokeActivityAttributes.ContentState> {
+    private func pushUpdate(using state: PlaybackState) {
+        guard let activity = currentActivity, activity.activityState == .active else {
+            isRunning = false
+            return
+        }
+        let content = makeContent(from: state)
+        let previous = updateTask
+        updateTask = Task {
+            await previous?.value
+            await activity.update(content)
+        }
+    }
+
+    // MARK: - Line-boundary scheduling
+
+    /// Schedule one update at the start of every remaining lyric line (plus
+    /// the end of the last line), so the current line flips exactly on time
+    /// instead of waiting for the next poll. Recreated on every poll, which
+    /// re-anchors the timing to Spotify's reported position.
+    private func scheduleLineUpdates(for state: PlaybackState) {
+        scheduleTask?.cancel()
+        scheduleTask = nil
+
+        guard state.isPlaying else { return }
+
+        var anchorsMs = state.lyrics.map(\.startMs)
+        if let last = state.lyrics.last {
+            anchorsMs.append(last.endMs)
+        }
+
+        scheduleTask = Task { [weak self] in
+            for anchorMs in anchorsMs {
+                // Fire 80ms past the boundary so the window lands inside the
+                // new line, anchored to the poll's position report.
+                let fireDate = state.updatedAt.addingTimeInterval(
+                    Double(anchorMs - state.progressMs) / 1000.0 + 0.08
+                )
+                let delay = fireDate.timeIntervalSinceNow
+                guard delay > 0 else { continue }
+
+                do {
+                    try await Task.sleep(for: .seconds(delay))
+                } catch {
+                    return // cancelled — a fresh poll rescheduled us
+                }
+                guard let self, !Task.isCancelled else { return }
+                if let latest = self.latestState {
+                    self.pushUpdate(using: latest)
+                }
+            }
+        }
+    }
+
+    // MARK: - Content
+
+    private func makeContent(from state: PlaybackState) -> ActivityContent<CareokeActivityAttributes.ContentState> {
         let window = state.lyricWindow(at: .now)
         let progressMs = state.estimatedProgressMs(at: .now)
         let fraction = state.track.durationMs > 0
@@ -108,17 +203,18 @@ enum LiveActivityManager {
             currentLine: window.current,
             nextLine: window.next,
             progressFraction: fraction,
+            isPlaying: state.isPlaying,
             albumColorRed: color.red,
             albumColorGreen: color.green,
             albumColorBlue: color.blue
         )
 
-        // Long staleDate (2 minutes) prevents the system from marking the
-        // activity stale during brief update gaps (backgrounded app,
-        // network hiccup). We update every 5s anyway.
+        // If updates stop for 60s (process killed, keep-alive disabled), the
+        // system marks the activity stale and the view shows a resync hint
+        // instead of silently frozen lyrics.
         return ActivityContent(
             state: contentState,
-            staleDate: Date.now.addingTimeInterval(120)
+            staleDate: Date.now.addingTimeInterval(60)
         )
     }
 }

@@ -43,11 +43,14 @@ struct CareokeApp: App {
                         // App came to foreground — ensure polling is running
                         appState.playbackService.endBackgroundTask()
                         if appState.authService.isAuthenticated {
-                            appState.playbackService.startPolling()
+                            appState.playbackService.ensurePolling()
                         }
                     case .background:
-                        // App going to background — keep polling alive as long as iOS allows,
-                        // then BGAppRefreshTask takes over when we get suspended
+                        // App going to background. While music plays, the
+                        // BackgroundKeepAlive audio session keeps the process
+                        // (and the 3s polling loop) running for the whole
+                        // drive. The task assertion + BGAppRefreshTask below
+                        // are only safety nets for when keep-alive is off.
                         if appState.authService.isAuthenticated {
                             appState.playbackService.beginBackgroundExecution()
                             BackgroundRefreshManager.scheduleNextRefresh()
@@ -57,7 +60,10 @@ struct CareokeApp: App {
                     }
                 }
                 .task {
-                    await appState.storeKit.listenForTransactions()
+                    // listenForTransactions never returns (it iterates the
+                    // infinite Transaction.updates stream) — run it detached
+                    // or everything below is dead code.
+                    Task { await appState.storeKit.listenForTransactions() }
                     await appState.storeKit.loadProducts()
 
                     if appState.authService.isAuthenticated {

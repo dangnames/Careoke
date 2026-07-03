@@ -29,6 +29,10 @@ enum AppConstants {
     static let dailyTrackCountKey = "dailyTrackCount"
     static let dailyTrackDateKey = "dailyTrackDate"
 
+    // MARK: - UserDefaults Keys (standard)
+    /// Background keep-alive toggle (Settings → CarPlay Lyrics)
+    static let keepAliveEnabledKey = "backgroundKeepAliveEnabled"
+
     // MARK: - Widget
     static let widgetKind = "CareokeWidget"
     static let widgetRefreshInterval: TimeInterval = 10

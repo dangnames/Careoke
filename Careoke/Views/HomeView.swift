@@ -27,9 +27,10 @@ struct HomeView: View {
                 }
             }
             .onAppear {
-                // Polling is managed at the app level — just ensure it's running
+                // Polling is managed at the app level — just ensure it's
+                // running (never restart: that cancels the in-flight fetch)
                 if !playbackService.useMockData {
-                    playbackService.startPolling()
+                    playbackService.ensurePolling()
                 }
             }
         }

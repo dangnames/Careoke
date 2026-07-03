@@ -44,6 +44,21 @@ struct LiveActivityView: View {
                         .lineLimit(1)
                 }
                 Spacer()
+
+                if context.isStale {
+                    // Updates stopped (app killed or keep-alive off) — say so
+                    // instead of showing silently frozen lyrics. Worded as
+                    // state, not an instruction to touch the phone (CarPlay
+                    // guideline).
+                    Label("Lyrics paused", systemImage: "pause.circle")
+                        .font(.system(size: 9, weight: .semibold))
+                        .foregroundStyle(.orange)
+                        .labelStyle(.titleAndIcon)
+                } else if !context.state.isPlaying {
+                    Image(systemName: "pause.fill")
+                        .font(.system(size: 11))
+                        .foregroundStyle(.white.opacity(0.5))
+                }
             }
 
             Spacer(minLength: 6)

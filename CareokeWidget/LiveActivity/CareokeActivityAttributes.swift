@@ -26,6 +26,7 @@ struct CareokeActivityAttributes: ActivityAttributes {
         let currentLine: String
         let nextLine: String?
         let progressFraction: Double
+        let isPlaying: Bool
         let albumColorRed: Double
         let albumColorGreen: Double
         let albumColorBlue: Double

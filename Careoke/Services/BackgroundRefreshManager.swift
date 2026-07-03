@@ -49,6 +49,11 @@ enum BackgroundRefreshManager {
 
                 if let state {
                     dataStore.save(state)
+                    // Fallback path: if the keep-alive was disabled or killed,
+                    // this at least re-syncs the Live Activity every ~15 min.
+                    await MainActor.run {
+                        LiveActivityManager.shared.sync(with: state)
+                    }
                 }
             } catch {
                 print("BackgroundRefresh: Fetch failed: \(error)")

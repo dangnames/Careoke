@@ -39,11 +39,20 @@ struct LyricsTimelineProvider: TimelineProvider {
     func getTimeline(in context: Context, completion: @escaping (Timeline<LyricsWidgetEntry>) -> Void) {
         let now = Date()
 
-        guard let state = readPlaybackState(), state.isPlaying, !state.lyrics.isEmpty else {
-            // Not playing — show static entry, check again soon
-            // WidgetKit will throttle this but that's fine for idle state
+        guard let state = readPlaybackState(), !state.lyrics.isEmpty else {
+            // Nothing to show. Long refresh policy — the app reloads the
+            // timeline explicitly when playback starts, so a short interval
+            // here just burns WidgetKit's refresh budget while idle.
             let entry = LyricsWidgetEntry.noTrack
-            let timeline = Timeline(entries: [entry], policy: .after(now.addingTimeInterval(10)))
+            let timeline = Timeline(entries: [entry], policy: .after(now.addingTimeInterval(15 * 60)))
+            completion(timeline)
+            return
+        }
+
+        // Paused: show the current line frozen — not "play a song" — and wait
+        // for the app to reload the timeline when playback resumes.
+        guard state.isPlaying else {
+            let timeline = Timeline(entries: [buildEntry(at: now)], policy: .after(now.addingTimeInterval(15 * 60)))
             completion(timeline)
             return
         }

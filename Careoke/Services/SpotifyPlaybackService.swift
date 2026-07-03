@@ -33,6 +33,14 @@ final class SpotifyPlaybackService {
     /// timeline on actual changes (song change or play/pause toggle)
     private var lastTrackID: String?
     private var lastIsPlaying: Bool = false
+    /// Last time Spotify reported actively playing — drives the idle timeout
+    /// that releases the keep-alive session and ends the Live Activity.
+    private var lastPlayingAt: Date = .distantPast
+    /// Consecutive fetch failures, surfaced in Settings for diagnosis.
+    private(set) var consecutiveFailures = 0
+
+    /// End the session after this long with nothing playing.
+    private static let idleTimeout: TimeInterval = 10 * 60
 
     init(authService: SpotifyAuthService, dataStore: PlaybackDataStore) {
         self.authService = authService
@@ -51,15 +59,24 @@ final class SpotifyPlaybackService {
         pollingTask = Task { [weak self] in
             while !Task.isCancelled {
                 await self?.fetchAndUpdate()
-                try? await Task.sleep(for: .seconds(5))
+                try? await Task.sleep(for: .seconds(3))
             }
         }
+    }
+
+    /// Start polling only if it isn't already running. Views call this on
+    /// appearance — a full startPolling() there cancelled the in-flight fetch
+    /// on every tab switch, surfacing spurious cancellation errors.
+    func ensurePolling() {
+        guard pollingTask == nil else { return }
+        startPolling()
     }
 
     func stopPolling() {
         pollingTask?.cancel()
         pollingTask = nil
         mockEngine.stop()
+        BackgroundKeepAlive.shared.stop()
     }
 
     // MARK: - Switch to real Spotify after login
@@ -103,45 +120,81 @@ final class SpotifyPlaybackService {
                 state = try await fetchFromSpotify()
             }
 
+            let previousState = currentState
             currentState = state
             dataStore.save(state)
             error = nil
+            consecutiveFailures = 0
 
-            // Widget timeline: only reload on song/playback changes to avoid
-            // CarPlay's slow-reload problem. Pre-computed entries advance
-            // autonomously on iPhone. (CarPlay will still be ~60s cadence —
-            // that's why we use the Live Activity below for real-time.)
+            // Widget timeline: only reload on song/playback changes or seeks
+            // to avoid CarPlay's slow-reload problem. Pre-computed entries
+            // advance autonomously on iPhone. (CarPlay will still be ~60s
+            // cadence — that's why we use the Live Activity below.)
             let newTrackID = state.track.spotifyID
             let wasPlaying = lastIsPlaying
             let songChanged = newTrackID != lastTrackID
             let playbackToggled = state.isPlaying != wasPlaying
+            // Scrubbing within a track invalidates the widget's pre-computed
+            // entries: reload when reported progress jumps >4s from projection.
+            let seeked = !songChanged && state.isPlaying
+                && previousState.track.spotifyID == newTrackID
+                && abs(state.progressMs - previousState.estimatedProgressMs(at: state.updatedAt)) > 4000
             lastTrackID = newTrackID
             lastIsPlaying = state.isPlaying
 
-            if songChanged || playbackToggled {
+            if songChanged || playbackToggled || seeked {
                 WidgetCenter.shared.reloadAllTimelines()
             }
 
-            // Live Activity: update EVERY poll (5s). This is the PRIMARY
-            // real-time lyrics display on CarPlay dashboard via
-            // .supplementalActivityFamilies([.small]). ActivityKit updates
-            // are NOT throttled the way WidgetKit timelines are.
-            // IMPORTANT: Just call update() — never restart. All dynamic
-            // data lives in ContentState, so song changes are just state
-            // updates with no flicker.
-            LiveActivityManager.update(with: state)
+            // Live Activity: the PRIMARY real-time lyrics display on the
+            // CarPlay dashboard. sync() updates content immediately AND
+            // schedules an update at every upcoming lyric line boundary, so
+            // lines flip on time instead of on the next poll tick.
+            await MainActor.run {
+                LiveActivityManager.shared.sync(with: state)
+            }
+
+            // Keep-alive: while Spotify is actively playing, hold a silent
+            // mixed audio session so iOS doesn't suspend us mid-drive —
+            // suspension is what froze CarPlay lyrics after ~30s in the
+            // background. Released after a period of no playback.
+            if state.isPlaying {
+                lastPlayingAt = .now
+                if !useMockData {
+                    BackgroundKeepAlive.shared.start()
+                }
+            } else if Date.now.timeIntervalSince(lastPlayingAt) > Self.idleTimeout {
+                BackgroundKeepAlive.shared.stop()
+                await MainActor.run {
+                    if LiveActivityManager.shared.isRunning {
+                        LiveActivityManager.shared.stop()
+                    }
+                }
+            }
+        } catch is CancellationError {
+            // Polling was restarted/stopped mid-fetch — not an error.
+        } catch let urlError as URLError where urlError.code == .cancelled {
+            // Same, surfaced through URLSession.
         } catch {
             self.error = error.localizedDescription
+            consecutiveFailures += 1
+            // Do NOT tear anything down on transient errors: the Live
+            // Activity's line schedule keeps lyrics advancing from the last
+            // known position (tunnels, dead zones) until polling recovers.
         }
     }
 
-    private func fetchFromSpotify() async throws -> PlaybackState {
+    private func fetchFromSpotify(allowRetryOn401: Bool = true) async throws -> PlaybackState {
         let token = try await authService.validAccessToken()
         let url = URL(string: "\(AppConstants.spotifyBaseURL)/me/player/currently-playing")!
         var request = URLRequest(url: url)
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
 
         let (data, response) = try await URLSession.shared.data(for: request)
+        // Anchor for all lyric timing: progress_ms is only accurate as of THIS
+        // moment. The lyrics/artwork fetches below can take seconds on a new
+        // track, and stamping updatedAt after them made every song start late.
+        let fetchedAt = Date.now
 
         guard let httpResponse = response as? HTTPURLResponse else {
             throw SpotifyPlaybackError.invalidResponse
@@ -152,9 +205,15 @@ final class SpotifyPlaybackService {
             return .empty
         }
 
-        // 401 = token expired, try refresh
+        // 401 despite a "valid" token means our stored expiry is wrong or the
+        // token was revoked server-side. Force one refresh and retry — without
+        // this, a bad expiry date meant polling 401'd silently forever.
         if httpResponse.statusCode == 401 {
-            throw SpotifyPlaybackError.apiError(statusCode: 401)
+            guard allowRetryOn401 else {
+                throw SpotifyPlaybackError.apiError(statusCode: 401)
+            }
+            try await authService.forceRefresh()
+            return try await fetchFromSpotify(allowRetryOn401: false)
         }
 
         guard httpResponse.statusCode == 200 else {
@@ -201,7 +260,7 @@ final class SpotifyPlaybackService {
             lyrics: lyrics,
             progressMs: progressMs,
             isPlaying: isPlaying,
-            updatedAt: .now,
+            updatedAt: fetchedAt,
             albumColor: albumColor
         )
     }
@@ -271,29 +330,55 @@ final class SpotifyPlaybackService {
         throw LyricsError.notFound
     }
 
-    /// Parse LRC format: "[mm:ss.xx] lyric text" into [LyricLine]
+    /// Parse LRC format into [LyricLine].
+    /// Handles the full common syntax: multiple timestamps per line for
+    /// repeated lyrics ("[01:10.00][02:30.00]same chorus line"), optional
+    /// fractional seconds, out-of-order input (sorted before computing end
+    /// times), and empty-text lines, which LRC uses to mark instrumental
+    /// breaks (shown as "♪").
     private func parseLRC(_ lrc: String) -> [LyricLine] {
-        let pattern = #"\[(\d{2}):(\d{2})\.(\d{2,3})\]\s*(.*)"#
-        guard let regex = try? NSRegularExpression(pattern: pattern) else { return [] }
+        let timestampPattern = #"\[(\d{1,2}):(\d{2})(?:[.:](\d{1,3}))?\]"#
+        guard let regex = try? NSRegularExpression(pattern: timestampPattern) else { return [] }
 
+        var stamped: [(text: String, startMs: Int)] = []
+
+        for rawLine in lrc.components(separatedBy: .newlines) {
+            let nsLine = rawLine as NSString
+            let matches = regex.matches(in: rawLine, range: NSRange(location: 0, length: nsLine.length))
+            // Metadata tags like [ar:Artist] don't match the numeric pattern
+            guard let lastMatch = matches.last else { continue }
+
+            let text = nsLine.substring(from: lastMatch.range.location + lastMatch.range.length)
+                .trimmingCharacters(in: .whitespaces)
+
+            for match in matches {
+                let minutes = Int(nsLine.substring(with: match.range(at: 1))) ?? 0
+                let seconds = Int(nsLine.substring(with: match.range(at: 2))) ?? 0
+                var fractionMs = 0
+                if match.range(at: 3).location != NSNotFound {
+                    let fraction = nsLine.substring(with: match.range(at: 3))
+                    let value = Int(fraction) ?? 0
+                    switch fraction.count {
+                    case 1: fractionMs = value * 100
+                    case 2: fractionMs = value * 10
+                    default: fractionMs = value
+                    }
+                }
+                let startMs = (minutes * 60 + seconds) * 1000 + fractionMs
+                stamped.append((text: text.isEmpty ? "♪" : text, startMs: startMs))
+            }
+        }
+
+        // Repeated-timestamp expansion breaks ordering (and LRCLIB doesn't
+        // guarantee it anyway); unsorted lines produce endMs < startMs, which
+        // makes them undisplayable.
+        stamped.sort { $0.startMs < $1.startMs }
+
+        // Collapse runs of instrumental markers into one
         var lines: [(text: String, startMs: Int)] = []
-
-        for line in lrc.components(separatedBy: .newlines) {
-            let range = NSRange(line.startIndex..., in: line)
-            guard let match = regex.firstMatch(in: line, range: range) else { continue }
-
-            let minutes = Int((line as NSString).substring(with: match.range(at: 1))) ?? 0
-            let seconds = Int((line as NSString).substring(with: match.range(at: 2))) ?? 0
-            let centiseconds = Int((line as NSString).substring(with: match.range(at: 3))) ?? 0
-            let text = (line as NSString).substring(with: match.range(at: 4)).trimmingCharacters(in: .whitespaces)
-
-            // Skip empty lines (instrumental breaks)
-            guard !text.isEmpty else { continue }
-
-            // Convert centiseconds (may be 2 or 3 digits) to milliseconds
-            let ms = centiseconds < 100 ? centiseconds * 10 : centiseconds
-            let startMs = (minutes * 60 + seconds) * 1000 + ms
-            lines.append((text: text, startMs: startMs))
+        for item in stamped {
+            if item.text == "♪", lines.last?.text == "♪" { continue }
+            lines.append(item)
         }
 
         // Convert to LyricLine with endMs = next line's startMs
@@ -319,7 +404,11 @@ final class SpotifyPlaybackService {
         do {
             let (data, _) = try await URLSession.shared.data(from: url)
             guard let image = UIImage(data: data) else { return .defaultColor }
-            let color = dominantColor(from: image)
+            // Pixel scanning off the main actor — the poll loop runs on it
+            // (project-default MainActor isolation).
+            let color = await Task.detached(priority: .utility) {
+                Self.dominantColor(from: image)
+            }.value
             colorCache[urlString] = color
             return color
         } catch {
@@ -329,7 +418,7 @@ final class SpotifyPlaybackService {
 
     /// Samples pixels from the image to find the dominant vibrant color.
     /// Uses center-weighted sampling and filters out near-gray/near-black/near-white pixels.
-    private func dominantColor(from image: UIImage) -> AlbumColor {
+    nonisolated private static func dominantColor(from image: UIImage) -> AlbumColor {
         guard let cgImage = image.cgImage else { return .defaultColor }
 
         // Scale down to 40x40 for fast sampling
