@@ -31,6 +31,13 @@ struct PlaybackState: Codable {
         return min(progressMs + elapsedMs, track.durationMs)
     }
 
+    /// User-tunable lyric timing offset (Settings → Lyric Timing).
+    /// Positive shifts lyrics earlier. Applied to lyric lookup only —
+    /// never to the progress bar.
+    static func lyricOffsetMs() -> Int {
+        UserDefaults(suiteName: AppConstants.appGroupID)?.integer(forKey: AppConstants.lyricOffsetMsKey) ?? 0
+    }
+
     /// Find the index of the lyric line at the given progress
     func currentLyricIndex(at progressMs: Int) -> Int? {
         lyrics.firstIndex { progressMs >= $0.startMs && progressMs < $0.endMs }
@@ -38,7 +45,7 @@ struct PlaybackState: Codable {
 
     /// Get previous, current, and next lyric lines for display
     func lyricWindow(at now: Date = .now) -> (previous: String?, current: String, next: String?) {
-        let progress = estimatedProgressMs(at: now)
+        let progress = estimatedProgressMs(at: now) + Self.lyricOffsetMs()
         guard let index = currentLyricIndex(at: progress) else {
             // Before first lyric or after last
             if let first = lyrics.first, progress < first.startMs {

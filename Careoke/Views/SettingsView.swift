@@ -12,6 +12,15 @@ struct SettingsView: View {
 
     @State private var showSubscription = false
     @AppStorage(AppConstants.keepAliveEnabledKey) private var keepAliveEnabled = true
+    // App Group store so the widget and Live Activity read the same offset
+    @AppStorage(AppConstants.lyricOffsetMsKey, store: UserDefaults(suiteName: AppConstants.appGroupID))
+    private var lyricOffsetMs = 0
+
+    private var lyricOffsetLabel: String {
+        if lyricOffsetMs == 0 { return "On time" }
+        let seconds = String(format: "%.2f", abs(Double(lyricOffsetMs)) / 1000)
+        return lyricOffsetMs > 0 ? "\(seconds)s earlier" : "\(seconds)s later"
+    }
 
     var body: some View {
         List {
@@ -95,6 +104,54 @@ struct SettingsView: View {
             } footer: {
                 Text("Lyrics on CarPlay update from your phone, so Careoke holds a silent audio session (mixed with Spotify — you won't hear anything) to keep updating while you drive. Turning this off makes lyrics freeze about 30 seconds after you leave the app.")
                     .font(.caption)
+            }
+
+            // Lyric timing section
+            Section {
+                HStack {
+                    Button {
+                        lyricOffsetMs = max(lyricOffsetMs - 250, -5000)
+                    } label: {
+                        Image(systemName: "minus.circle.fill")
+                            .font(.title2)
+                    }
+                    .buttonStyle(.borderless)
+
+                    Spacer()
+
+                    VStack(spacing: 2) {
+                        Text(lyricOffsetLabel)
+                            .font(.headline)
+                            .monospacedDigit()
+                        Text("Lyric timing")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
+
+                    Spacer()
+
+                    Button {
+                        lyricOffsetMs = min(lyricOffsetMs + 250, 5000)
+                    } label: {
+                        Image(systemName: "plus.circle.fill")
+                            .font(.title2)
+                    }
+                    .buttonStyle(.borderless)
+                }
+
+                if lyricOffsetMs != 0 {
+                    Button("Reset to On Time") {
+                        lyricOffsetMs = 0
+                    }
+                }
+            } header: {
+                Text("Lyric Timing")
+            } footer: {
+                Text("Adjust in ¼-second steps. If lyrics show up after they're sung, tap + to show them earlier; if they show up too soon, tap −. Applies everywhere: app, widget, and CarPlay.")
+                    .font(.caption)
+            }
+            .onChange(of: lyricOffsetMs) { _, _ in
+                playbackService.applyLyricTimingChange()
             }
 
             // Widget section

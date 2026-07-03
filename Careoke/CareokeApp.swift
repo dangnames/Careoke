@@ -7,6 +7,7 @@
 
 import SwiftUI
 import UIKit
+import WidgetKit
 
 @main
 struct CareokeApp: App {
@@ -45,6 +46,12 @@ struct CareokeApp: App {
                         if appState.authService.isAuthenticated {
                             appState.playbackService.ensurePolling()
                         }
+                        // Foreground reloads are free (no WidgetKit budget).
+                        // Self-heals the widget when a background song-change
+                        // reload was throttled: reload requests are edge-
+                        // triggered, so a dropped one is otherwise never
+                        // retried and the widget stays on the old song.
+                        WidgetCenter.shared.reloadTimelines(ofKind: AppConstants.widgetKind)
                     case .background:
                         // App going to background. While music plays, the
                         // BackgroundKeepAlive audio session keeps the process

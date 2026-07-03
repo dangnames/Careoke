@@ -29,12 +29,18 @@ struct PlaybackState: Codable {
         return min(progressMs + elapsedMs, track.durationMs)
     }
 
+    /// User-tunable lyric timing offset (set in the app's Settings).
+    /// Positive shifts lyrics earlier. Applied to lyric lookup only.
+    static func lyricOffsetMs() -> Int {
+        UserDefaults(suiteName: AppConstants.appGroupID)?.integer(forKey: AppConstants.lyricOffsetMsKey) ?? 0
+    }
+
     func currentLyricIndex(at progressMs: Int) -> Int? {
         lyrics.firstIndex { progressMs >= $0.startMs && progressMs < $0.endMs }
     }
 
     func lyricWindow(at now: Date = .now) -> (previous: String?, current: String, next: String?) {
-        let progress = estimatedProgressMs(at: now)
+        let progress = estimatedProgressMs(at: now) + Self.lyricOffsetMs()
         guard let index = currentLyricIndex(at: progress) else {
             if let first = lyrics.first, progress < first.startMs {
                 return (nil, "...", first.text)

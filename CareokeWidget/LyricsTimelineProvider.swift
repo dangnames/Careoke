@@ -63,7 +63,9 @@ struct LyricsTimelineProvider: TimelineProvider {
         // By pre-computing ALL future entries, the widget advances lyrics
         // entirely on its own without any refresh needed until the song ends.
         var entries: [LyricsWidgetEntry] = []
-        let currentProgress = state.estimatedProgressMs(at: now)
+        // Apply the user's timing offset so pre-computed entries fire at the
+        // same shifted times lyricWindow reports.
+        let currentProgress = state.estimatedProgressMs(at: now) + PlaybackState.lyricOffsetMs()
 
         for (index, line) in state.lyrics.enumerated() {
             // Skip lines already in the past (with small buffer for current line)
@@ -87,7 +89,10 @@ struct LyricsTimelineProvider: TimelineProvider {
             ))
         }
 
-        // Add a "song ended" entry after the last lyric
+        // Add a "song ended" entry after the last lyric. If the next-song
+        // reload gets throttled (background reload budget), the widget can be
+        // stranded on this entry — make it say so instead of looking blank;
+        // tapping the widget opens the app, which force-reloads on foreground.
         if let lastLyric = state.lyrics.last {
             let endOffsetMs = max(0, lastLyric.endMs - currentProgress)
             let endDate = now.addingTimeInterval(Double(endOffsetMs) / 1000.0 + 1)
@@ -96,8 +101,8 @@ struct LyricsTimelineProvider: TimelineProvider {
                 trackName: state.track.name,
                 artistName: state.track.artist,
                 previousLine: lastLyric.text,
-                currentLine: "...",
-                nextLine: nil,
+                currentLine: "♪",
+                nextLine: "Tap to refresh",
                 isPlaying: true,
                 albumColor: state.albumColor
             ))
@@ -115,7 +120,8 @@ struct LyricsTimelineProvider: TimelineProvider {
         // freeze for seconds during each refresh. Let the pre-computed
         // entries advance lyrics autonomously for the entire song.
         // Song changes are handled by the app calling reloadAllTimelines().
-        let remainingMs = state.track.durationMs - currentProgress
+        // Refresh at the real song end (unshifted by the lyric offset)
+        let remainingMs = state.track.durationMs - state.estimatedProgressMs(at: now)
         let refreshDate = now.addingTimeInterval(Double(remainingMs) / 1000.0 + 2)
 
         let timeline = Timeline(entries: entries, policy: .after(refreshDate))

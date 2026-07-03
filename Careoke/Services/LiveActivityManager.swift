@@ -162,12 +162,16 @@ final class LiveActivityManager {
             anchorsMs.append(last.endMs)
         }
 
+        // Fire earlier/later by the user's timing offset so the schedule
+        // matches what lyricWindow will report at fire time.
+        let offsetMs = PlaybackState.lyricOffsetMs()
+
         scheduleTask = Task { [weak self] in
             for anchorMs in anchorsMs {
                 // Fire 80ms past the boundary so the window lands inside the
                 // new line, anchored to the poll's position report.
                 let fireDate = state.updatedAt.addingTimeInterval(
-                    Double(anchorMs - state.progressMs) / 1000.0 + 0.08
+                    Double(anchorMs - offsetMs - state.progressMs) / 1000.0 + 0.08
                 )
                 let delay = fireDate.timeIntervalSinceNow
                 guard delay > 0 else { continue }

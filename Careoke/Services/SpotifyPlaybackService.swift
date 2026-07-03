@@ -29,10 +29,8 @@ final class SpotifyPlaybackService {
     private var colorCache: [String: AlbumColor] = [:]
     /// Background task identifier for extended execution
     private var backgroundTaskID: UIBackgroundTaskIdentifier = .invalid
-    /// Track the last song ID and play state so we only reload the widget
-    /// timeline on actual changes (song change or play/pause toggle)
+    /// Track the last song ID for seek detection
     private var lastTrackID: String?
-    private var lastIsPlaying: Bool = false
     /// Last time Spotify reported actively playing — drives the idle timeout
     /// that releases the keep-alive session and ends the Live Activity.
     private var lastPlayingAt: Date = .distantPast
@@ -77,6 +75,14 @@ final class SpotifyPlaybackService {
         pollingTask = nil
         mockEngine.stop()
         BackgroundKeepAlive.shared.stop()
+    }
+
+    /// Called when the user changes the lyric timing offset in Settings.
+    /// Re-anchors the Live Activity's line schedule and rebuilds the widget
+    /// timeline (foreground reloads don't count against WidgetKit's budget).
+    func applyLyricTimingChange() {
+        LiveActivityManager.shared.sync(with: currentState)
+        WidgetCenter.shared.reloadTimelines(ofKind: AppConstants.widgetKind)
     }
 
     // MARK: - Switch to real Spotify after login
@@ -126,24 +132,24 @@ final class SpotifyPlaybackService {
             error = nil
             consecutiveFailures = 0
 
-            // Widget timeline: only reload on song/playback changes or seeks
-            // to avoid CarPlay's slow-reload problem. Pre-computed entries
-            // advance autonomously on iPhone. (CarPlay will still be ~60s
-            // cadence — that's why we use the Live Activity below.)
+            // Widget timeline reloads on song/playback changes happen inside
+            // dataStore.save — exactly ONE reload request per change. From
+            // the background these count against WidgetKit's limited daily
+            // budget, so never issue duplicates: a long listening session
+            // was exhausting the budget, after which song changes stopped
+            // reaching the widget entirely.
             let newTrackID = state.track.spotifyID
-            let wasPlaying = lastIsPlaying
             let songChanged = newTrackID != lastTrackID
-            let playbackToggled = state.isPlaying != wasPlaying
             // Scrubbing within a track invalidates the widget's pre-computed
-            // entries: reload when reported progress jumps >4s from projection.
+            // entries: reload when reported progress jumps >4s from projection
+            // (dataStore can't detect this — it has no previous estimate).
             let seeked = !songChanged && state.isPlaying
                 && previousState.track.spotifyID == newTrackID
                 && abs(state.progressMs - previousState.estimatedProgressMs(at: state.updatedAt)) > 4000
             lastTrackID = newTrackID
-            lastIsPlaying = state.isPlaying
 
-            if songChanged || playbackToggled || seeked {
-                WidgetCenter.shared.reloadAllTimelines()
+            if seeked {
+                WidgetCenter.shared.reloadTimelines(ofKind: AppConstants.widgetKind)
             }
 
             // Live Activity: the PRIMARY real-time lyrics display on the

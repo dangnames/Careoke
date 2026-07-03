@@ -28,6 +28,9 @@ enum AppConstants {
     static let playbackStateKey = "currentPlayback"
     static let dailyTrackCountKey = "dailyTrackCount"
     static let dailyTrackDateKey = "dailyTrackDate"
+    /// User-tunable lyric timing offset in ms (positive = show lyrics
+    /// earlier). In the App Group so the widget and Live Activity match.
+    static let lyricOffsetMsKey = "lyricOffsetMs"
 
     // MARK: - UserDefaults Keys (standard)
     /// Background keep-alive toggle (Settings → CarPlay Lyrics)
